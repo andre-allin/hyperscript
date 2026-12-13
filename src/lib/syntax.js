@@ -1,0 +1,97 @@
+// Line classification for the comic script syntax.
+// Rules (and regexes) come from Superscript: https://github.com/machindo/superscript
+
+export const RE = {
+  page: /^PAGES?\s*$|^PAGES?\s*\d+\s*(?:-\s*\d+)?\s*\.?\s*$|^\d+\s*PAGES?\s*$/i,
+  panel: /^Panels?\s*$|^Panels?\s*\d+\s*(?:-\s*\d+)?\s*\.?\s*$|^\d+\s*Panels?\s*$/i,
+  character: /^(?:[^\s:][^\n:]*)?:+\s*(?:\(.*\)|\[.*\])?\s*$/,
+  dialog: /^(?: {2}|\t)\s*\S/,
+  special: /^(?:Characters|Notes|Outline|Summary)\s*$/i,
+  heading: /^(#{1,6})\s+\S/,
+  hr: /^(?:-{3,}|\*{3,}|_{3,})\s*$/
+}
+
+// Lines that end the frontmatter (same as Superscript's firstHeadingRegex).
+const isContentStart = (l) => RE.page.test(l) || RE.special.test(l) || /^#\s+\S/.test(l) || RE.hr.test(l)
+
+// How many pages/panels a heading covers: "PAGES 3-4" → 2, "4 panels" → 4, "PAGE" → 1.
+export function headingWidth (line) {
+  let m = line.match(/(\d+)\s*-\s*(\d+)/)
+  if (m) return Math.max(1, +m[2] - +m[1] + 1)
+  m = line.match(/^\s*(\d+)\s*\D/)
+  if (m) return Math.max(1, +m[1])
+  return 1
+}
+
+// Number written in the heading itself ("PAGE 3" → 3), or null for bare / "N pages" forms.
+export function writtenNumber (line) {
+  const m = line.match(/^\s*[a-z]+\s*(\d+)/i)
+  return m ? +m[1] : null
+}
+
+const fmtRange = (start, end) => (end > start ? `${start}-${end}` : `${start}`)
+
+/**
+ * Parse the whole script.
+ * Returns:
+ *   lines: [{ type, start?, end? }] one per text line (0-based),
+ *          type ∈ title | front | page | panel | character | dialog | special | heading | hr | text | empty
+ *   pages: [{ line, start, end, label, desc, panels: [{ line, start, end, label, desc }] }]
+ *   contentStart: index of the first content line (end of frontmatter)
+ *   title: first line of the script
+ */
+export function parse (text) {
+  const src = text.split('\n')
+  const lines = new Array(src.length)
+  const pages = []
+
+  let contentStart = src.findIndex(isContentStart)
+  if (contentStart === -1) contentStart = src.length
+
+  let pageNo = 0
+  let panelNo = 0
+  let page = null
+  let panel = null
+  let inDialog = false
+
+  for (let i = 0; i < src.length; i++) {
+    const l = src[i]
+    let info
+
+    if (i === 0 && l.trim()) info = { type: 'title' }
+    else if (!l.trim()) info = { type: 'empty' }
+    else if (i < contentStart) info = { type: 'front' }
+    else if (RE.page.test(l)) {
+      const start = pageNo + 1
+      pageNo += headingWidth(l)
+      panelNo = 0
+      info = { type: 'page', start, end: pageNo }
+      page = { line: i, start, end: pageNo, label: `PAGE${pageNo > start ? 'S' : ''} ${fmtRange(start, pageNo)}`, desc: '', panels: [] }
+      panel = null
+      pages.push(page)
+    } else if (RE.panel.test(l)) {
+      const start = panelNo + 1
+      panelNo += headingWidth(l)
+      info = { type: 'panel', start, end: panelNo }
+      panel = { line: i, start, end: panelNo, label: `Panel${panelNo > start ? 's' : ''} ${fmtRange(start, panelNo)}`, desc: '' }
+      if (page) page.panels.push(panel)
+    } else if (RE.special.test(l)) info = { type: 'special' }
+    else if (RE.heading.test(l)) info = { type: 'heading', level: l.match(RE.heading)[1].length }
+    else if (RE.hr.test(l)) info = { type: 'hr' }
+    else if (RE.character.test(l)) info = { type: 'character' }
+    // Indented lines are dialog; so is any text right below a character heading
+    // (typing two spaces / tab on iPhone is a pain).
+    else if (RE.dialog.test(l) || inDialog) info = { type: 'dialog' }
+    else info = { type: 'text' }
+
+    if (info.type === 'text') {
+      if (panel && !panel.desc) panel.desc = l.trim()
+      else if (page && !panel && !page.desc) page.desc = l.trim()
+    }
+
+    inDialog = info.type === 'character' || info.type === 'dialog'
+    lines[i] = info
+  }
+
+  return { lines, pages, contentStart, title: src[0].trim() }
+}

@@ -1,0 +1,19 @@
+# Password-protect the whole app (HTTP Basic Auth).
+# 1) Create the password file OUTSIDE the web root, e.g.:
+#      htpasswd -c /home/USER/.htpasswd-hyperscript andre
+#    (no shell on the hosting? use an online htpasswd generator, bcrypt)
+# 2) Set the absolute path below.
+AuthType Basic
+AuthName "Hyperscript"
+AuthUserFile /home/USER/.htpasswd-hyperscript
+Require valid-user
+
+# Never serve backups / deleted files directly
+<FilesMatch "\.(bak|deleted|tmp)$">
+  Require all denied
+</FilesMatch>
+
+# Force HTTPS (Basic Auth sends the password with every request)
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
