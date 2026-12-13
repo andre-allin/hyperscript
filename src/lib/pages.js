@@ -1,25 +1,18 @@
 // Page blocks: splitting, reordering, renumbering. Pure functions over the script text.
 import { parse } from './syntax.js'
 
-const NUMBERED = /^(\s*)(pages?)(\s*)(\d+)(?:\s*-\s*\d+)?(\s*\.?\s*)$/i
-
-// Rewrite numbered page headings ("PAGE 7", "PAGES 3-4") so they run 1..n in order.
-// Bare "PAGE" and "3 pages" forms are left alone (they are numbered on display).
-export function renumberPages (text) {
+// Write out the number of every page and panel heading, like Superscript does:
+// "page" → "PAGE 1", "2 pages" → "PAGES 2-3", "Panel 7" → "Panel 2", …
+export function renumber (text) {
   const src = text.split('\n')
   const { lines } = parse(text)
   let changed = false
 
   lines.forEach((info, i) => {
-    if (info.type !== 'page') return
-    const m = src[i].match(NUMBERED)
-    if (!m) return
-    const [, lead, word, gap, , tail] = m
+    if (info.type !== 'page' && info.type !== 'panel') return
     const plural = info.end > info.start
-    const upper = word[1] === word[1].toUpperCase()
-    const w = word.slice(0, 4) + (plural ? (upper ? 'S' : 's') : '')
-    const num = plural ? `${info.start}-${info.end}` : `${info.start}`
-    const next = `${lead}${w}${gap || ' '}${num}${tail}`
+    const word = info.type === 'page' ? (plural ? 'PAGES' : 'PAGE') : (plural ? 'Panels' : 'Panel')
+    const next = `${word} ${plural ? `${info.start}-${info.end}` : info.start}`
     if (next !== src[i]) { src[i] = next; changed = true }
   })
 
@@ -62,5 +55,5 @@ export function movePage (text, from, to) {
     for (let k = 0; k < blanks; k++) out.push('')
   })
 
-  return renumberPages(out.join('\n'))
+  return renumber(out.join('\n'))
 }

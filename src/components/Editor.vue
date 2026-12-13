@@ -5,6 +5,7 @@ import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@code
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { parse, writtenNumber } from '../lib/syntax.js'
+import { enterShortcut } from '../lib/shortcuts.js'
 
 const emit = defineEmits(['change', 'cursor', 'save'])
 const el = ref(null)
@@ -21,6 +22,28 @@ class NumWidget extends WidgetType {
     if (this.warn) s.title = 'Číslo neodpovídá pořadí'
     return s
   }
+}
+
+// Change only the differing middle part, so the cursor and undo stay sane.
+function diff (old, text) {
+  let a = 0
+  while (a < old.length && a < text.length && old[a] === text[a]) a++
+  let b = 0
+  while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++
+  return { from: a, to: old.length - b, insert: text.slice(a, text.length - b) }
+}
+
+// Superscript shortcuts on Enter: P → page, p → panel, : → last character (see lib/shortcuts.js)
+function onEnter (view) {
+  const sel = view.state.selection.main
+  if (!sel.empty) return false
+  const line = view.state.doc.lineAt(sel.head)
+  if (sel.head !== line.to) return false
+  const out = enterShortcut(view.state.doc.toString(), line.number - 1)
+  if (out === null) return false
+  const cursor = out.split('\n').slice(0, line.number).join('\n').length + 1
+  view.dispatch({ changes: diff(view.state.doc.toString(), out), selection: { anchor: cursor }, scrollIntoView: true, userEvent: 'input.shortcut' })
+  return true
 }
 
 const lineDeco = {}
@@ -60,6 +83,7 @@ const extensions = () => [
   EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
   keymap.of([
     { key: 'Mod-s', preventDefault: true, run: () => { emit('save'); return true } },
+    { key: 'Enter', run: onEnter },
     indentWithTab,
     ...defaultKeymap, ...historyKeymap, ...searchKeymap
   ]),
@@ -80,12 +104,7 @@ defineExpose({
   // Replace contents as one undoable step; only the changed middle part is touched so the cursor stays put.
   replaceAll (text) {
     const old = view.state.doc.toString()
-    if (old === text) return
-    let a = 0
-    while (a < old.length && a < text.length && old[a] === text[a]) a++
-    let b = 0
-    while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++
-    view.dispatch({ changes: { from: a, to: old.length - b, insert: text.slice(a, text.length - b) }, userEvent: 'move.pages' })
+    if (old !== text) view.dispatch({ changes: diff(old, text), userEvent: 'input.replace' })
   },
   scrollToLine (n, focus = false) {
     const pos = view.state.doc.line(Math.min(n + 1, view.state.doc.lines)).from

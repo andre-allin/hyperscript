@@ -23,7 +23,16 @@ Dialog right below it…       ← lines below a character (or indented by 2 spa
   CRASH!
 ```
 
-Numbers in a grey pill are computed; a red pill means the written number doesn't match the order.
+**Shortcuts** (type on an empty line and press Enter, like in Superscript):
+
+| type | becomes |
+|---|---|
+| `P` | new page, `PAGE n` |
+| `p` | new panel, `Panel n` |
+| `:` / `::` | the last / second-to-last character name used |
+
+After a page/panel shortcut, all page and panel headings are renumbered (also via ⋯ → *Přečíslovat*).
+Numbers in a grey pill are computed for headings without a number; a red pill means the written number doesn't match the order.
 
 **Outline** (☰): tap a page/panel to jump there, drag a page by its ≡ handle to move it. Moving renumbers `PAGE n` headings; Cmd+Z undoes it.
 

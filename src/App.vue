@@ -3,7 +3,7 @@ import { ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import Editor from './components/Editor.vue'
 import Outline from './components/Outline.vue'
 import { parse } from './lib/syntax.js'
-import { movePage } from './lib/pages.js'
+import { movePage, renumber } from './lib/pages.js'
 import * as api from './lib/api.js'
 
 const AUTOSAVE_MS = 1500
@@ -153,6 +153,11 @@ function jump (line) {
   if (isMobile()) outlineOpen.value = false
 }
 
+function renumberAll () {
+  editor.value.replaceAll(renumber(text))
+  doc.value = parse(text)
+}
+
 function move (from, to) {
   editor.value.replaceAll(movePage(text, from, to))
   doc.value = parse(text)
@@ -198,6 +203,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
     <details class="menu">
       <summary class="icon" title="Další">⋯</summary>
       <div class="menu-items" @click="$event.target.closest('details').open = false">
+        <button :disabled="!name" @click="renumberAll">Přečíslovat stránky a panely</button>
         <button :disabled="!name" @click="rename">Přejmenovat</button>
         <button :disabled="!name" @click="remove">Smazat</button>
         <button :disabled="!name" @click="save()">Uložit hned</button>

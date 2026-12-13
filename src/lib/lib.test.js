@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse } from './syntax.js'
-import { movePage, renumberPages } from './pages.js'
+import { movePage, renumber } from './pages.js'
+import { enterShortcut } from './shortcuts.js'
 
 const script = `My Comic
 Written by Me
@@ -50,16 +51,35 @@ test('character vs. plain text with colon', () => {
   assert.equal(lines[5].type, 'text')
 })
 
-test('renumber keeps ranges and case', () => {
-  assert.equal(renumberPages('T\n\nPage 5\n\nPAGES 9-10\n\nPAGE\n'), 'T\n\nPage 1\n\nPAGES 2-3\n\nPAGE\n')
+test('renumber writes out all page and panel numbers', () => {
+  assert.equal(
+    renumber('T\n\nPage 5\npanel\n3 panels\n\nPAGES 9-10\nPanel 4\n\n2 pages\n'),
+    'T\n\nPAGE 1\nPanel 1\nPanels 2-4\n\nPAGES 2-3\nPanel 1\n\nPAGES 4-5\n'
+  )
+})
+
+test('Enter shortcuts: P, p, :', () => {
+  const t = 'T\n\nPAGE 1\nPanel 1\nHERO:\nHi\nVILLAIN:\nNo\n\nP\n\nPAGE 2\n'
+  // P on line 9 → new page 2, old PAGE 2 becomes 3, blank line inserted after
+  assert.equal(enterShortcut(t, 9), 'T\n\nPAGE 1\nPanel 1\nHERO:\nHi\nVILLAIN:\nNo\n\nPAGE 2\n\n\nPAGE 3\n')
+  // p → panel 2
+  assert.equal(enterShortcut('T\n\nPAGE 1\nPanel 1\nx\np', 5), 'T\n\nPAGE 1\nPanel 1\nx\nPanel 2\n')
+  // P in a fresh script (still frontmatter) → first page
+  assert.equal(enterShortcut('T\nby Me\nP', 2), 'T\nby Me\nPAGE 1\n')
+  // : → last character, :: → the one before
+  const c = 'T\n\nPAGE 1\nHERO:\nHi\nVILLAIN:\nNo\n:'
+  assert.equal(enterShortcut(c, 7), c.replace(/:$/, 'VILLAIN:\n'))
+  assert.equal(enterShortcut(c + ':', 7), c.replace(/:$/, 'HERO:\n'))
+  // plain text → no shortcut
+  assert.equal(enterShortcut('T\n\nPAGE 1\nHello', 3), null)
 })
 
 test('movePage moves blocks, renumbers, keeps spacing', () => {
   const out = movePage(script, 2, 0)
   const { pages } = parse(out)
   assert.deepEqual(pages.map(p => p.desc || p.panels[0]?.desc), [undefined, 'A city at night.', 'Splash.'].map((d, i) => i === 0 ? 'Quiet.' : d))
-  assert.ok(out.includes('PAGE\n\nPanel 1\nQuiet.\n\nPAGE 2\n'))
+  assert.ok(out.includes('PAGE 1\n\nPanel 1\nQuiet.\n\nPAGE 2\n'))
   assert.ok(out.includes('PAGES 3-4'))
   assert.ok(out.endsWith('Splash.\n'))
-  assert.equal(movePage(out, 0, 2).length, script.length)
+  assert.equal(movePage(out, 0, 2), renumber(script))
 })
