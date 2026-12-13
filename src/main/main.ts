@@ -4,7 +4,6 @@ import isDev from 'electron-is-dev'
 import console from 'electron-log'
 import { checkForUpdates } from 'main/updater'
 import path from 'path'
-import robot from '@jitsi/robotjs'
 // @ts-ignore
 import SystemFonts from 'system-font-families'
 
@@ -105,10 +104,6 @@ app.on('activate', (_event, hasVisibleWindows: boolean) => {
 
 ipcMain.on('updateRecentFiles', buildMenu)
 
-// Send Cmd+V/Ctrl+V key
-ipcMain.handle('tapPasteKeys', () => {
-  robot.keyTap('v', process.platform === 'darwin' ? 'command' : 'control')
-})
 
 const systemFonts = new SystemFonts()
 

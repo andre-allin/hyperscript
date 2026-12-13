@@ -38,7 +38,6 @@
   "license": "MIT",
   "dependencies": {
     "@electron/remote": "^2.1.2",
-    "@jitsi/robotjs": "^0.6.21",
     "chokidar": "^5.0.0",
     "electron-updater": "6.6.2",
     "fs-extra": "^8.0.1",
@@ -80,7 +79,7 @@
     "dotenv": "^6.2.0",
     "dotenv-cli": "^8.0.0",
     "dotenv-webpack": "^1.5.7",
-    "electron": "39.8.9",
+    "electron": "^41.5.0",
     "electron-builder": "26.0.12",
     "electron-is-dev": "3.0.1",
     "electron-log": "^4.2.2",
