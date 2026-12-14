@@ -46,6 +46,7 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
   background: var(--bg);
   flex: none;
   position: relative; z-index: 20;
+  touch-action: manipulation;
 }
 .icon {
   width: 40px; height: 40px; border-radius: 8px;
@@ -155,7 +156,16 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 }
 .hs-panel { font-weight: 700; color: var(--accent); text-transform: capitalize; }
 .hs-character { font-weight: 700; color: var(--char); text-transform: uppercase; padding-left: 2em !important; }
-.hs-dialog { padding-left: 4em !important; }
+.hs-dialog { padding-left: calc(var(--name-w) + 6px) !important; }
+/* compact dialog: name column on the left, the line goes on beside it (6px = CodeMirror's line padding) */
+.editor { --name-w: 10ch; }
+.hs-speech { padding-left: calc(var(--name-w) + 6px) !important; text-indent: calc(-1 * var(--name-w)); }
+.hs-cname {
+  display: inline-block; min-width: var(--name-w); padding-right: 1ch; box-sizing: border-box; text-indent: 0;
+  font-weight: 700; color: var(--char); text-transform: uppercase;
+}
+.hs-ccolon { color: var(--muted); font-weight: 400; }
+.hs-cextra { color: var(--char); text-transform: uppercase; font-size: .85em; margin-right: 1ch; }
 .hs-special { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
 .hs-heading { font-weight: 700; color: var(--muted); }
 .hs-h1 { font-size: 1.2em; color: var(--text); }
@@ -186,3 +196,18 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 .cm-tooltip.cm-tooltip-autocomplete > ul > li.hs-ac-word,
 .cm-tooltip.cm-tooltip-autocomplete > ul > li.hs-ac-word[aria-selected] { color: var(--word); text-transform: none; }
 .cm-completionMatchedText { text-decoration: none; }
+
+/* --- login --- */
+.login {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg);
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+  padding: 24px max(24px, calc(50vw - 160px));
+}
+.login h1 { margin: 0 0 12px; font-size: 28px; }
+.login input {
+  font: inherit; font-size: 17px; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+.login button { padding: 12px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-align: center; font-size: 17px; }
+.login button:disabled { opacity: .6; }
+.login-error { color: var(--warn); margin: 0; }

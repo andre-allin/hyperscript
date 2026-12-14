@@ -55,15 +55,17 @@ Scripts are stored in `./data/andre/` during development (git-ignored); the dev 
 
 1. `npm run build`
 2. Upload the contents of `dist/` (including the hidden `.htaccess` files) to a folder on the hosting.
-3. Create a password file **outside** the web root, e.g. `htpasswd -c /home/USER/.htpasswd-hyperscript andre`
-   (or an online htpasswd generator), and set its absolute path in `.htaccess` → `AuthUserFile`.
-4. Make sure `data/` is writable by PHP. Check that `https://…/data/` returns 403 and the site asks for a password.
+3. Create the password file **next to** the app folder (outside it), e.g. `htpasswd -cB .htpasswd-hyperscript andre`,
+   and make it writable by PHP. Path: `HS_HTPASSWD` env or `../.htpasswd-hyperscript`.
+4. Make sure `data/` is writable by PHP. Check that `https://…/data/` returns 403 and `api.php` returns 401 until you log in.
 5. On iPhone: open it in Safari → Share → *Add to Home Screen*.
 
 Deploy by git: `npm run deploy` (see `scripts/deploy.sh`).
 
 ## Users
 
+Login is the app's own form: it sets a signed cookie for a year (`data/.secret` is the key, created automatically).
+Changing a password logs out the other devices of that user. ⋯ → *Odhlásit* logs out.
 Everyone in the password file can log in; each user has their own folder `data/<user>/` and sees only their scripts.
 The admin (`ADMIN` in `api.php`) adds users or resets their password via ⋯ → *Přidat / resetovat uživatele*: the app generates an easy password to send.
 Anyone changes their own password via ⋯ → *Změnit heslo* (PHP needs write access to the password file).
@@ -71,10 +73,18 @@ To remove a user, delete their line from the password file.
 
 Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous version), deleted files are renamed to `*.md.deleted`.
 
+## Editing aids
+
+- **Compact dialog:** a character line and its first dialog line are shown side by side (name column on the left). Display only; the file keeps them on separate lines.
+- **Rename:** change a name in `Characters:` (`Harry` → `Sally`) and leave the line; the app offers to rename the speaker headings (`HARRY:` → `SALLY:`). Descriptions and dialog are left alone. One Cmd+Z undoes it.
+- **`?debug`** in the URL shows a tap inspector strip (which element is under the finger) for diagnosing touch problems.
+
 ## API (`api.php`)
 
 | action | method | body | result |
 |---|---|---|---|
+| `login` | POST | `{ user, password }` | sets the login cookie; 401 on wrong password |
+| `logout` | POST | | clears the cookie |
 | `list` | GET | | `{ files: [{ name, mtime, size }], user, admin }` |
 | `get&name=x.md` | GET | | `{ name, text, rev }` |
 | `save&name=x.md` | POST | `{ text, rev, force? }` | `{ rev }`, 409 if the file changed since `rev` |

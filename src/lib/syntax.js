@@ -75,6 +75,28 @@ export function vocabulary (text) {
   return words
 }
 
+// Rename a character in the speaker headings only ("HARRY: (OS)" → "SALLY: (OS)"),
+// never in descriptions or dialog. Keeps the style of each heading (HARRY → SALLY,
+// Harry → Sally, harry → sally). Returns { text, count }.
+export function renameSpeaker (text, from, to) {
+  const src = text.split('\n')
+  const { lines } = parse(text)
+  const want = from.trim().toLowerCase()
+  let count = 0
+  for (let i = 0; i < src.length; i++) {
+    if (lines[i].type !== 'character') continue
+    const m = src[i].match(/^(\s*)([^:]*?)(\s*:.*)$/)
+    if (!m || m[2].toLowerCase() !== want) continue
+    const n = m[2]
+    const styled = n === n.toUpperCase() && n !== n.toLowerCase() ? to.toUpperCase()
+      : n === n.toLowerCase() ? to.toLowerCase()
+        : n[0] !== n[0].toLowerCase() ? to[0].toUpperCase() + to.slice(1) : to
+    src[i] = m[1] + styled + m[3]
+    count++
+  }
+  return { text: count ? src.join('\n') : text, count }
+}
+
 const fmtRange = (start, end) => (end > start ? `${start}-${end}` : `${start}`)
 
 /**

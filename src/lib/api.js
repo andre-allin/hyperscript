@@ -17,3 +17,5 @@ export const renameFile = (name, to) => call('rename', name, { to })
 export const deleteFile = (name) => call('delete', name, {})
 export const changePassword = (old, nw) => call('password', null, { old, new: nw })
 export const addUser = (name) => call('adduser', null, { name }) // { name, password, reset }
+export const login = (user, password) => call('login', null, { user, password })
+export const logout = () => call('logout', null, {})

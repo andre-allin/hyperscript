@@ -1,21 +1,22 @@
-# Password-protect the whole app (HTTP Basic Auth).
-# 1) Create the password file OUTSIDE the web root, e.g.:
-#      htpasswd -c /home/USER/.htpasswd-hyperscript andre
-#    (no shell on the hosting? use an online htpasswd generator, bcrypt)
-# 2) Set the absolute path below.
-AuthType Basic
-AuthName "Hyperscript"
-AuthUserFile /data/www/20732/andreallin_com/.htpasswd-hyperscript
-Require valid-user
+# Login is handled by api.php (own form + signed cookie). The app shell itself is public;
+# scripts are only reachable through api.php, data/ is denied by data/.htaccess.
 
 # Never serve backups / deleted files directly
 <FilesMatch "\.(bak|deleted|tmp)$">
   Require all denied
 </FilesMatch>
 
-# Force HTTPS (Basic Auth sends the password with every request)
+# Hashed assets can be cached forever; index.html must always be fresh (new deploys)
+<IfModule mod_headers.c>
+  <FilesMatch "^index-.*\.(js|css)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^(index\.html|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+# Force HTTPS (passwords and the login cookie)
 RewriteEngine On
-# Pass the login to PHP when the hosting runs it as CGI/FPM (api.php reads the user name)
-RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]

@@ -5,7 +5,7 @@ import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@code
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
-import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary } from '../lib/syntax.js'
+import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 
 const emit = defineEmits(['change', 'cursor', 'save'])
@@ -107,13 +107,39 @@ function addFrontMarks (b, line) {
   }
 }
 
+const speakerMark = Decoration.mark({ class: 'hs-cname' })
+const colonMark = Decoration.mark({ class: 'hs-ccolon' })
+const extraMark = Decoration.mark({ class: 'hs-cextra' })
+const joinDeco = Decoration.replace({})
+
+// Compact dialog: "HERO:" + its first dialog line are shown as one visual line —
+// the line break and the dialog's indentation are hidden (and atomic for the cursor).
+// The file text stays exactly the same.
+function addSpeech (b, atoms, charLine, dlgLine) {
+  b.add(charLine.from, charLine.from, lineClass('hs-speech'))
+  const colon = charLine.text.search(/:+\s*(?:\(.*\)|\[.*\])?\s*$/)
+  const colons = charLine.text.slice(colon).match(/^:+/)[0].length
+  b.add(charLine.from, charLine.from + colon + colons, speakerMark) // name + colon = the name column
+  b.add(charLine.from + colon, charLine.from + colon + colons, colonMark)
+  if (charLine.from + colon + colons < charLine.to) b.add(charLine.from + colon + colons, charLine.to, extraMark)
+  const to = dlgLine.from + dlgLine.text.match(/^[ \t]*/)[0].length
+  b.add(charLine.to, to, joinDeco)
+  atoms.add(charLine.to, to, joinDeco)
+}
+
 function buildDecorations (state) {
   const { lines } = parse(state.doc.toString())
   const b = new RangeSetBuilder()
+  const atoms = new RangeSetBuilder()
   for (let i = 0; i < lines.length; i++) {
     const info = lines[i]
     if (info.type === 'empty' || info.type === 'text') continue
     const line = state.doc.line(i + 1)
+    if (info.type === 'character' && lines[i + 1]?.type === 'dialog') {
+      addSpeech(b, atoms, line, state.doc.line(i + 2))
+      i++ // the first dialog line is merged into this one
+      continue
+    }
     b.add(line.from, line.from, lineClass(`hs-${info.type}${info.level ? ' hs-h' + info.level : ''}`))
     if (info.type === 'front') addFrontMarks(b, line)
     if (info.start) {
@@ -124,13 +150,53 @@ function buildDecorations (state) {
       }
     }
   }
-  return b.finish()
+  return { deco: b.finish(), atoms: atoms.finish() }
 }
 
 const highlight = StateField.define({
   create: buildDecorations,
-  update: (deco, tr) => (tr.docChanged ? buildDecorations(tr.state) : deco),
-  provide: (f) => EditorView.decorations.from(f)
+  update: (v, tr) => (tr.docChanged ? buildDecorations(tr.state) : v),
+  provide: (f) => [
+    EditorView.decorations.from(f, (v) => v.deco),
+    EditorView.atomicRanges.of((view) => view.state.field(f).atoms)
+  ]
+})
+
+// --- rename: change "Harry" to "Sally" in "Characters:" and, when the cursor leaves
+// that line, offer to rename the speaker headings (HARRY:) too. Text and dialog stay as they are.
+let frontSnap = null // { pos, key, values } of the frontmatter line the cursor is on
+
+function frontLineAt (state, pos) {
+  const line = state.doc.lineAt(pos)
+  if (line.number === 1 || line.number - 1 >= parse(state.doc.toString()).contentStart) return null
+  const e = frontEntry(line.text)
+  return e ? { pos: line.from, key: e[0], values: e[1].split(',').map(v => v.trim()) } : null
+}
+
+function checkRename (view, snap) {
+  const now = frontLineAt(view.state, Math.min(snap.pos, view.state.doc.length))
+  if (!now || !isCharactersKey(now.key) || now.key !== snap.key || now.values.length !== snap.values.length) return
+  let text = view.state.doc.toString()
+  snap.values.forEach((from, k) => {
+    const to = now.values[k]
+    if (!from || !to || from.toLowerCase() === to.toLowerCase() || !/^\p{L}/u.test(to)) return
+    const r = renameSpeaker(text, from, to)
+    if (r.count && confirm(`Přejmenovat postavu „${from}“ na „${to}“ i u replik (${r.count}×)?`)) text = r.text
+  })
+  const old = view.state.doc.toString()
+  if (text !== old) view.dispatch({ changes: diff(old, text), userEvent: 'input.rename' })
+}
+
+const renameWatch = EditorView.updateListener.of((u) => {
+  if (!u.docChanged && !u.selectionSet && !u.focusChanged) return
+  if (frontSnap && u.docChanged) frontSnap.pos = u.changes.mapPos(frontSnap.pos)
+  const here = u.view.hasFocus ? frontLineAt(u.state, u.state.selection.main.head) : null
+  if (frontSnap && here?.pos !== frontSnap.pos) {
+    const snap = frontSnap
+    frontSnap = null
+    setTimeout(() => checkRename(u.view, snap)) // can't dispatch inside an update
+  }
+  if (!frontSnap && here) frontSnap = here
 })
 
 const extensions = () => [
@@ -138,6 +204,7 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
+  renameWatch,
   autocompletion({ override: [completions], icons: false, defaultKeymap: false, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
   Prec.highest(keymap.of([
     { key: 'Tab', run: acceptCompletion },
@@ -163,6 +230,7 @@ onBeforeUnmount(() => view?.destroy())
 defineExpose({
   // Load a new document (fresh undo history).
   setDoc (text) {
+    frontSnap = null
     view.setState(EditorState.create({ doc: text, extensions: extensions() }))
   },
   // Replace contents as one undoable step; only the changed middle part is touched so the cursor stays put.

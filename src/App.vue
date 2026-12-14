@@ -13,6 +13,8 @@ const editor = ref(null)
 const files = ref([])
 const user = ref('')
 const admin = ref(false)
+const needLogin = ref(false)
+const login = ref({ user: '', password: '', error: '', busy: false })
 const name = ref('')
 const rev = ref(null)
 const status = ref('') // saved | dirty | saving | error
@@ -104,6 +106,7 @@ async function save (force = false) {
     clearDraft(n)
     return open(n, { askDraft: false })
   }
+  if (err.status === 401) { needLogin.value = true; return } // logged out; the draft is safe
   status.value = 'error'
   scheduleSave(10000) // offline? retry later; the draft is safe in localStorage
 }
@@ -162,8 +165,7 @@ async function changePassword () {
   if (prompt('Nové heslo ještě jednou:') !== nw) return alert('Hesla se neshodují.')
   await flush()
   try { await api.changePassword(old, nw) } catch (e) { return alert(e.message) }
-  alert('Heslo změněno. Prohlížeč se tě teď zeptá znovu – přihlas se novým heslem.')
-  location.reload()
+  alert('Heslo změněno. Na ostatních zařízeních se přihlas znovu.')
 }
 
 async function addUser () {
@@ -173,6 +175,32 @@ async function addUser () {
   try { r = await api.addUser(n) } catch (e) { return alert(e.message) }
   prompt(`${r.reset ? 'Heslo resetováno' : 'Uživatel vytvořen'}. Pošli mu:`,
     `${location.origin}${location.pathname}\njméno: ${r.name}\nheslo: ${r.password}\n(heslo si změníš v menu ⋯ → Změnit heslo)`)
+}
+
+async function doLogin () {
+  const l = login.value
+  l.busy = true
+  l.error = ''
+  try {
+    await api.login(l.user, l.password)
+  } catch (e) {
+    l.error = e.message
+    return
+  } finally { l.busy = false }
+  l.password = ''
+  needLogin.value = false
+  await start()
+}
+
+async function logout () {
+  await flush()
+  await api.logout()
+  name.value = ''
+  files.value = []
+  status.value = ''
+  setText('')
+  editor.value.setDoc('')
+  needLogin.value = true
 }
 
 // --- outline ---
@@ -195,18 +223,23 @@ function move (from, to) {
 const onHide = () => { if (document.visibilityState === 'hidden') flush() }
 const onOnline = () => { if (status.value === 'error') save() }
 
-onMounted(async () => {
-  document.addEventListener('visibilitychange', onHide)
-  addEventListener('online', onOnline)
+async function start () {
   try {
     await refresh()
   } catch (e) {
+    if (e.status === 401) { needLogin.value = true; return }
     status.value = 'error'
     return alert('Nepodařilo se spojit se serverem: ' + e.message)
   }
   const last = localStorage.getItem(lastKey()) ?? localStorage.getItem('hs:last')
   const pick = files.value.find(f => f.name === last) ?? files.value[0]
   if (pick) await open(pick.name)
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onHide)
+  addEventListener('online', onOnline)
+  start()
 })
 
 onBeforeUnmount(() => {
@@ -238,6 +271,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
         <hr>
         <button @click="changePassword">Změnit heslo</button>
         <button v-if="admin" @click="addUser">Přidat / resetovat uživatele</button>
+        <button @click="logout">Odhlásit</button>
         <span v-if="user" class="menu-user">Přihlášen: {{ user }}</span>
       </div>
     </details>
@@ -259,8 +293,16 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
       @cursor="cursor = $event"
       @save="save()"
     />
-    <div v-if="!name && !files.length" class="empty">
+    <div v-if="!name && !files.length && !needLogin" class="empty">
       <button @click="create">Založit první scénář</button>
     </div>
   </div>
+
+  <form v-if="needLogin" class="login" @submit.prevent="doLogin">
+    <h1>Hyperscript</h1>
+    <input v-model="login.user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Jméno" required>
+    <input v-model="login.password" name="password" type="password" autocomplete="current-password" placeholder="Heslo" required>
+    <button :disabled="login.busy">{{ login.busy ? 'Přihlašuji…' : 'Přihlásit' }}</button>
+    <p v-if="login.error" class="login-error">{{ login.error }}</p>
+  </form>
 </template>

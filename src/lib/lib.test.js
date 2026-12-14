@@ -125,3 +125,36 @@ Carl:
   Hi.`
   assert.deepEqual(vocabulary(text), ['John', 'Carl', 'misto', 'Centrala'])
 })
+
+test('renameSpeaker: only speaker headings, keeps case style', async () => {
+  const { renameSpeaker } = await import('./syntax.js')
+  const text = `T
+Characters: Harry, Ron
+
+PAGE
+
+Panel
+Harry stojí.
+
+HARRY: (OS)
+  Ahoj, Harry!
+
+harry:
+Ahoj.`
+  const r = renameSpeaker(text, 'Harry', 'Sally')
+  assert.equal(r.count, 2)
+  assert.equal(r.text, `T
+Characters: Harry, Ron
+
+PAGE
+
+Panel
+Harry stojí.
+
+SALLY: (OS)
+  Ahoj, Harry!
+
+sally:
+Ahoj.`)
+  assert.equal(renameSpeaker(text, 'Hermiona', 'X').count, 0)
+})

@@ -1,8 +1,10 @@
 <?php
 // Hyperscript storage API: plain .md files in data/<user>/.
-// Login is HTTP Basic Auth (.htaccess); this file only reads who is logged in
-// and manages the password file (change own password, admin adds users).
+// Login: own form → signed cookie (no Basic Auth, so the app shell loads instantly).
+// Users and bcrypt hashes live in the password file (htpasswd format, outside the web root).
 //
+// POST api.php?action=login    { user, password }    → sets cookie (the only action without login)
+// POST api.php?action=logout
 // GET  api.php?action=list                          → { files, user, admin }
 // GET  api.php?action=get&name=x.md                 → { name, text, rev }
 // POST api.php?action=save&name=x.md  { text, rev, force? } → { rev }   (409 if file changed meanwhile)
@@ -31,23 +33,24 @@ function valid_user(string $u): bool {
     return (bool) preg_match('/^[a-z0-9_-]{2,32}$/', $u);
 }
 
-// Who passed Basic Auth. Depending on how the hosting runs PHP it arrives in one of these;
-// the Authorization header is the fallback (.htaccess copies it into the environment).
-function current_user(): string {
-    foreach (['REMOTE_USER', 'REDIRECT_REMOTE_USER', 'PHP_AUTH_USER'] as $k) {
-        if (!empty($_SERVER[$k])) return (string) $_SERVER[$k];
-    }
-    foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $k) {
-        if (preg_match('/^Basic\s+(\S+)/i', $_SERVER[$k] ?? '', $m)) {
-            return explode(':', (string) base64_decode($m[1]), 2)[0];
-        }
-    }
-    return (string) getenv('HS_USER'); // local development (no Basic Auth)
-}
-
 // --- password file (htpasswd, bcrypt) ---
 function htpasswd_path(): string {
     return getenv('HS_HTPASSWD') ?: dirname(__DIR__) . '/.htpasswd-hyperscript';
+}
+
+function parse_htpasswd(string $text): array {
+    $users = [];
+    foreach (preg_split('/\r?\n/', $text) as $line) {
+        if (str_contains($line, ':')) {
+            [$u, $h] = explode(':', $line, 2);
+            $users[$u] = $h;
+        }
+    }
+    return $users;
+}
+
+function read_htpasswd(): array {
+    return parse_htpasswd((string) @file_get_contents(htpasswd_path()));
 }
 
 // Run $fn(array &$users) on [user => hash] under an exclusive lock; writes back if changed.
@@ -56,13 +59,7 @@ function with_htpasswd(callable $fn): mixed {
     $fh = @fopen(htpasswd_path(), 'c+');
     if (!$fh) out(['error' => 'Soubor s hesly nejde otevřít pro zápis (práva na hostingu?)'], 500);
     flock($fh, LOCK_EX);
-    $users = [];
-    foreach (preg_split('/\r?\n/', (string) stream_get_contents($fh)) as $line) {
-        if (str_contains($line, ':')) {
-            [$u, $h] = explode(':', $line, 2);
-            $users[$u] = $h;
-        }
-    }
+    $users = parse_htpasswd((string) stream_get_contents($fh));
     $before = $users;
     $result = $fn($users);
     if ($users !== $before) {
@@ -76,6 +73,50 @@ function with_htpasswd(callable $fn): mixed {
     flock($fh, LOCK_UN);
     fclose($fh);
     return $result;
+}
+
+// --- login cookie: "user|expiry|signature" ---
+// The signature covers a fingerprint of the user's password hash, so changing the
+// password logs out every other device.
+const COOKIE = 'hs_auth';
+const COOKIE_DAYS = 365;
+
+function secret(string $base): string {
+    $f = "$base/.secret"; // data/ is denied to the web by data/.htaccess
+    $s = @file_get_contents($f);
+    if (!$s || strlen($s) < 32) {
+        $s = bin2hex(random_bytes(32));
+        if (@file_put_contents($f, $s, LOCK_EX) === false) out(['error' => 'Nelze zapsat data/.secret'], 500);
+    }
+    return $s;
+}
+
+function sign(string $user, int $exp, string $hash, string $secret): string {
+    return hash_hmac('sha256', "$user|$exp|" . sha1($hash), $secret);
+}
+
+function set_login_cookie(string $user, string $hash, string $secret): void {
+    $exp = time() + COOKIE_DAYS * 86400;
+    $value = rtrim(strtr(base64_encode("$user|$exp|" . sign($user, $exp, $hash, $secret)), '+/', '-_'), '=');
+    setcookie(COOKIE, $value, cookie_opts($exp));
+}
+
+function cookie_opts(int $exp): array {
+    $https = ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off';
+    $path = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/';
+    return ['expires' => $exp, 'path' => $path, 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax'];
+}
+
+// User name from a valid cookie, or ''.
+function cookie_user(string $secret): string {
+    $raw = base64_decode(strtr($_COOKIE[COOKIE] ?? '', '-_', '+/'), true);
+    $parts = $raw === false ? [] : explode('|', $raw);
+    if (count($parts) !== 3) return '';
+    [$user, $exp, $sig] = $parts;
+    if (!valid_user($user) || !ctype_digit($exp) || (int) $exp < time()) return '';
+    $hash = read_htpasswd()[$user] ?? null;
+    if ($hash === null || !hash_equals(sign($user, (int) $exp, $hash, $secret), $sig)) return '';
+    return $user;
 }
 
 // Easy first password to send to a new user, e.g. "kafe-4821".
@@ -93,11 +134,40 @@ function rev(string $file): ?string {
     return is_file($file) ? sha1_file($file) : null;
 }
 
-$user = current_user();
+$base = getenv('HS_DATA') ?: __DIR__ . '/data';
+if (!is_dir($base)) mkdir($base, 0755, true);
+$secret = secret($base);
+
+$action = $_GET['action'] ?? 'list';
+$write = in_array($action, ['save', 'rename', 'delete', 'password', 'adduser', 'login', 'logout'], true);
+
+if ($write) {
+    // Custom header → browsers must preflight cross-site requests, so other sites can't post here.
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_HYPERSCRIPT'] ?? '') !== '1') {
+        out(['error' => 'Bad request'], 400);
+    }
+    $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?? [];
+}
+
+if ($action === 'login') {
+    $name = strtolower(trim((string) ($body['user'] ?? '')));
+    $hash = valid_user($name) ? (read_htpasswd()[$name] ?? null) : null;
+    if ($hash === null || !password_verify((string) ($body['password'] ?? ''), $hash)) {
+        sleep(1); // slow down guessing
+        out(['error' => 'Špatné jméno nebo heslo'], 401);
+    }
+    set_login_cookie($name, $hash, $secret);
+    out(['user' => $name]);
+}
+if ($action === 'logout') {
+    setcookie(COOKIE, '', cookie_opts(1));
+    out(['ok' => true]);
+}
+
+$user = (string) getenv('HS_USER') ?: cookie_user($secret); // HS_USER: local development
 if (!valid_user($user)) out(['error' => 'Not logged in'], 401);
 $admin = $user === ADMIN;
 
-$base = getenv('HS_DATA') ?: __DIR__ . '/data';
 $dir = "$base/$user";
 if (!is_dir($dir)) {
     mkdir($dir, 0755, true);
@@ -109,17 +179,6 @@ if (!is_dir($dir)) {
     }
 }
 
-$action = $_GET['action'] ?? 'list';
-$write = in_array($action, ['save', 'rename', 'delete', 'password', 'adduser'], true);
-
-if ($write) {
-    // Custom header → browsers must preflight cross-site requests, so other sites can't post here.
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_HYPERSCRIPT'] ?? '') !== '1') {
-        out(['error' => 'Bad request'], 400);
-    }
-    $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?? [];
-}
-
 switch ($action) {
     case 'list':
         $files = [];
@@ -127,6 +186,7 @@ switch ($action) {
             $files[] = ['name' => basename($f), 'mtime' => filemtime($f), 'size' => filesize($f)];
         }
         usort($files, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
+        if (!getenv('HS_USER')) set_login_cookie($user, read_htpasswd()[$user], $secret); // keep it valid for another year
         out(['files' => $files, 'user' => $user, 'admin' => $admin]);
 
     case 'get':
@@ -175,6 +235,7 @@ switch ($action) {
             return true;
         });
         if (!$ok) out(['error' => 'Současné heslo nesedí'], 403);
+        set_login_cookie($user, read_htpasswd()[$user], $secret); // stay logged in here
         out(['ok' => true]);
 
     case 'adduser':
