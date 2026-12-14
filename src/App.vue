@@ -19,6 +19,7 @@ const name = ref('')
 const rev = ref(null)
 const status = ref('') // saved | dirty | saving | error
 const cursor = ref(0)
+const visible = ref(null) // { top, bottom } lines (fractional) on screen in the editor
 const outlineOpen = ref(!isMobile())
 const doc = shallowRef(parse(''))
 
@@ -283,7 +284,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
 
   <div class="main" :class="{ 'outline-open': outlineOpen }">
     <aside class="side">
-      <Outline :doc="doc" :cursor-line="cursor" @jump="jump" @move="move" />
+      <Outline :doc="doc" :cursor-line="cursor" :visible="visible" @jump="jump" @move="move" />
     </aside>
     <div class="scrim" @click="outlineOpen = false" />
     <Editor
@@ -291,6 +292,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
       :class="{ hidden: !name }"
       @change="onChange"
       @cursor="cursor = $event"
+      @visible="visible = $event"
       @save="save()"
     />
     <div v-if="!name && !files.length && !needLogin" class="empty">

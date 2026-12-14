@@ -8,7 +8,7 @@ import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/
 import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 
-const emit = defineEmits(['change', 'cursor', 'save'])
+const emit = defineEmits(['change', 'cursor', 'save', 'visible'])
 const el = ref(null)
 let view
 
@@ -203,6 +203,27 @@ const renameWatch = EditorView.updateListener.of((u) => {
   if (!frontSnap && here) frontSnap = here
 })
 
+// Which lines are on screen (fractional, 0-based), for the outline's scroll box.
+// Clipped to the visual viewport, so the iPad keyboard counts as covering the text.
+function lineAtY (view, y) {
+  const b = view.lineBlockAtHeight(y - view.documentTop)
+  const n = view.state.doc.lineAt(b.from).number - 1
+  return n + Math.min(1, Math.max(0, (y - view.documentTop - b.top) / (b.height || 1)))
+}
+let visFrame = 0
+function reportVisible () {
+  if (visFrame) return
+  visFrame = requestAnimationFrame(() => {
+    visFrame = 0
+    if (!view) return
+    const r = view.scrollDOM.getBoundingClientRect()
+    const vv = window.visualViewport
+    const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : r.bottom)
+    if (bottom <= r.top) return
+    emit('visible', { top: lineAtY(view, r.top), bottom: lineAtY(view, bottom) })
+  })
+}
+
 const extensions = () => [
   history(),
   drawSelection(),
@@ -225,17 +246,28 @@ const extensions = () => [
   EditorView.updateListener.of((u) => {
     if (u.docChanged) emit('change', u.state.doc.toString())
     if (u.docChanged || u.selectionSet) emit('cursor', u.state.doc.lineAt(u.state.selection.main.head).number - 1)
+    if (u.docChanged || u.viewportChanged || u.geometryChanged) reportVisible()
   })
 ]
 
-onMounted(() => { view = new EditorView({ parent: el.value, state: EditorState.create({ doc: '', extensions: extensions() }) }) })
-onBeforeUnmount(() => view?.destroy())
+onMounted(() => {
+  view = new EditorView({ parent: el.value, state: EditorState.create({ doc: '', extensions: extensions() }) })
+  view.scrollDOM.addEventListener('scroll', reportVisible, { passive: true })
+  window.visualViewport?.addEventListener('resize', reportVisible)
+  window.visualViewport?.addEventListener('scroll', reportVisible)
+})
+onBeforeUnmount(() => {
+  window.visualViewport?.removeEventListener('resize', reportVisible)
+  window.visualViewport?.removeEventListener('scroll', reportVisible)
+  view?.destroy()
+})
 
 defineExpose({
   // Load a new document (fresh undo history).
   setDoc (text) {
     frontSnap = null
     view.setState(EditorState.create({ doc: text, extensions: extensions() }))
+    reportVisible()
   },
   // Replace contents as one undoable step; only the changed middle part is touched so the cursor stays put.
   replaceAll (text) {

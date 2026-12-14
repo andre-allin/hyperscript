@@ -117,12 +117,20 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 }
 
 /* --- outline --- */
-.outline { padding: 12px 8px 40px; font-size: 14px; }
+.outline { padding: 12px 8px 40px; font-size: 14px; position: relative; }
+/* the part of the script that's on screen in the editor; follows scrolling */
+.o-view {
+  position: absolute; top: 0; left: 8px; right: 8px; border-radius: 8px; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  transition: transform .18s ease-out, height .18s ease-out;
+}
+.o-title, .o-pages { position: relative; }
 .outline button { display: block; width: 100%; }
 .o-title { font-weight: 700; font-size: 15px; padding: 6px 8px 10px; }
 .o-pages, .o-panels { list-style: none; margin: 0; padding: 0; }
 .o-pages > li { border-radius: 8px; margin-bottom: 2px; }
-.o-pages > li.active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* the page with the cursor: its handle is tinted */
+.o-pages > li.active > .o-page .handle { color: var(--accent); }
 .o-pages > li.sortable-ghost { opacity: .35; }
 .o-pages > li.sortable-chosen { background: var(--bg); box-shadow: 0 4px 16px rgb(0 0 0 / .15); }
 .o-page { display: flex; align-items: flex-start; }
@@ -135,6 +143,9 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 .desc { display: block; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* page description: up to two lines */
 .o-page .desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; margin-top: 1px; }
+/* with a description, the scene is the headline and the page number steps back */
+.o-page .has-desc strong { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .06em; }
+.o-page .has-desc .desc { color: var(--page); font-weight: 700; font-style: normal; letter-spacing: .02em; text-transform: uppercase; }
 .o-panels { padding: 0 0 6px 32px; }
 .o-panels button { display: flex; gap: 8px; padding: 3px 8px 3px 0; }
 .o-panels .pn { flex: none; min-width: 1.6em; color: var(--accent); font-weight: 600; }
@@ -162,7 +173,7 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
   font-weight: 800; font-size: 1.2em; color: var(--page); text-transform: uppercase; letter-spacing: .04em;
   padding-top: .9em !important; border-top: 2px solid var(--line);
 }
-.hs-panel { font-weight: 700; color: var(--accent); text-transform: capitalize; }
+.hs-panel { font-weight: 700; color: var(--accent); text-transform: uppercase; }
 .hs-desc { font-style: italic; }
 .hs-character { font-weight: 700; color: var(--char); text-transform: uppercase; padding-left: 2em !important; }
 .hs-dialog { padding-left: calc(var(--name-w) + 6px) !important; }
