@@ -7,6 +7,7 @@
   --accent: #2f5bd3;
   --page: #1f2a44;
   --char: #8a3b12;
+  --word: #1f7a5c;
   --warn: #c0392b;
   --ok: #2e8b57;
   --font: ui-monospace, "SF Mono", Menlo, "Courier Prime", monospace;
@@ -23,6 +24,7 @@
     --accent: #7ea2ff;
     --page: #c9d4f2;
     --char: #f0a370;
+    --word: #6fcfa6;
     --warn: #ff7b6b;
     --ok: #5cc98a;
   }
@@ -167,6 +169,7 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 /* frontmatter "Key: value" */
 .hs-fkey { font-size: .8em; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
 .hs-fname { color: var(--char); font-weight: 700; text-transform: uppercase; }
+.hs-fword { color: var(--word); font-weight: 700; }
 
 /* character autocomplete */
 .cm-tooltip.cm-tooltip-autocomplete {
@@ -178,4 +181,6 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
   padding: 8px 12px; border-radius: 6px; color: var(--char); font-weight: 700; text-transform: uppercase;
 }
 .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--panel); color: var(--char); }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li.hs-ac-word,
+.cm-tooltip.cm-tooltip-autocomplete > ul > li.hs-ac-word[aria-selected] { color: var(--word); text-transform: none; }
 .cm-completionMatchedText { text-decoration: none; }

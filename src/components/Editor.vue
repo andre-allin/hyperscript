@@ -4,7 +4,7 @@ import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/stat
 import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
-import { autocompletion, completionKeymap, acceptCompletion, completionStatus, selectedCompletion } from '@codemirror/autocomplete'
+import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
 import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 
@@ -51,8 +51,8 @@ function onEnter (view) {
 // • Where a character heading can start (line start, below an empty line or Page/Panel):
 //   character names; accepting inserts "Name:" + line break, so you go straight on with dialog.
 // • Anywhere in the text: every frontmatter value ("Places: Misto, Centrala") and character
-//   name, completing the word being typed. Enter does NOT accept these (it would eat line
-//   breaks mid-sentence) — tap the suggestion or press Tab.
+//   name, completing the word being typed.
+// Accept with Enter, Tab or a tap.
 function completions (ctx) {
   const line = ctx.state.doc.lineAt(ctx.pos)
   const before = line.text.slice(0, ctx.pos - line.from)
@@ -81,31 +81,29 @@ function completions (ctx) {
   return options.length ? { from, options, filter: false } : null
 }
 
-// Enter accepts only a character heading; for plain words it stays a line break.
-const acceptHeading = (view) =>
-  completionStatus(view.state) === 'active' && selectedCompletion(view.state)?.type === 'character' && acceptCompletion(view)
-
 const lineDeco = {}
 const lineClass = (cls) => (lineDeco[cls] ??= Decoration.line({ class: cls }))
 
 const keyMark = Decoration.mark({ class: 'hs-fkey' })
 const nameMark = Decoration.mark({ class: 'hs-fname' })
+const wordMark = Decoration.mark({ class: 'hs-fword' })
 
-// "Key: value" in the frontmatter: dim the key, highlight each name in "Characters:".
+// "Key: value" in the frontmatter: dim the key, highlight each value that autocomplete
+// offers (names in "Characters:", words like "Places: Misto, Centrala").
 function addFrontMarks (b, line) {
   const e = frontEntry(line.text)
   if (!e) return
   const colon = line.text.indexOf(':')
   b.add(line.from, line.from + colon + 1, keyMark)
-  if (!isCharactersKey(e[0])) return
+  const mark = isCharactersKey(e[0]) ? nameMark : wordMark
   const re = /[^,]+/g
   let m
   while ((m = re.exec(line.text.slice(colon + 1)))) {
     const lead = m[0].length - m[0].trimStart().length
     const name = m[0].trim()
-    if (!name) continue
+    if (!/^\p{L}/u.test(name)) continue
     const from = line.from + colon + 1 + m.index + lead
-    b.add(from, from + name.length, nameMark)
+    b.add(from, from + name.length, mark)
   }
 }
 
@@ -140,11 +138,10 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
-  autocompletion({ override: [completions], icons: false, defaultKeymap: false }),
+  autocompletion({ override: [completions], icons: false, defaultKeymap: false, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
   Prec.highest(keymap.of([
-    { key: 'Enter', run: acceptHeading },
     { key: 'Tab', run: acceptCompletion },
-    ...completionKeymap.filter(b => b.key !== 'Enter')
+    ...completionKeymap
   ])),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
