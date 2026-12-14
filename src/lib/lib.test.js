@@ -158,3 +158,10 @@ sally:
 Ahoj.`)
   assert.equal(renameSpeaker(text, 'Hermiona', 'X').count, 0)
 })
+
+test('scene description: first paragraph under a page / panel', () => {
+  const { lines, pages } = parse('T\n\nPAGE 1\n\nA street.\nRain.\n\nMore text.\nPanel 1\nHero runs.\nHERO:\nHi\nAfter.')
+  const desc = lines.map((l, i) => l.desc ? i : null).filter(i => i !== null)
+  assert.deepEqual(desc, [4, 5, 9])
+  assert.equal(pages[0].desc, 'A street.')
+})

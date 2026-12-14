@@ -133,7 +133,11 @@ function buildDecorations (state) {
   const atoms = new RangeSetBuilder()
   for (let i = 0; i < lines.length; i++) {
     const info = lines[i]
-    if (info.type === 'empty' || info.type === 'text') continue
+    if (info.type === 'empty') continue
+    if (info.type === 'text') {
+      if (info.desc) { const line = state.doc.line(i + 1); b.add(line.from, line.from, lineClass('hs-desc')) }
+      continue
+    }
     const line = state.doc.line(i + 1)
     if (info.type === 'character' && lines[i + 1]?.type === 'dialog') {
       addSpeech(b, atoms, line, state.doc.line(i + 2))

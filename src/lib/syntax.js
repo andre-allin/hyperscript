@@ -104,6 +104,7 @@ const fmtRange = (start, end) => (end > start ? `${start}-${end}` : `${start}`)
  * Returns:
  *   lines: [{ type, start?, end? }] one per text line (0-based),
  *          type ∈ title | front | page | panel | character | dialog | special | heading | hr | text | empty
+ *          (text lines of the scene description right under a page/panel have desc: true)
  *   pages: [{ line, start, end, label, desc, panels: [{ line, start, end, label, desc }] }]
  *   contentStart: index of the first content line (end of frontmatter)
  *   title: first line of the script
@@ -121,6 +122,7 @@ export function parse (text) {
   let page = null
   let panel = null
   let inDialog = false
+  let descState = 'done' // 'wait' (after a heading) → 'in' (inside the description) → 'done'
 
   for (let i = 0; i < src.length; i++) {
     const l = src[i]
@@ -156,6 +158,12 @@ export function parse (text) {
       if (panel && !panel.desc) panel.desc = l.trim()
       else if (page && !panel && !page.desc) page.desc = l.trim()
     }
+
+    // Scene description: the first paragraph of text right under a page / panel heading
+    // (blank lines before it are fine; it ends at a blank line or anything that isn't text).
+    if (info.type === 'page' || info.type === 'panel') descState = 'wait'
+    else if (info.type === 'text' && descState !== 'done') { info.desc = true; descState = 'in' }
+    else if (info.type !== 'empty' || descState === 'in') descState = 'done'
 
     inDialog = info.type === 'character' || info.type === 'dialog'
     lines[i] = info
