@@ -6,10 +6,10 @@
   "description": "Comic script editor for the web (iPhone + desktop). Inspired by Superscript.",
   "license": "MIT",
   "scripts": {
-    "dev": "sh -c 'trap \"kill 0\" EXIT; HS_DATA=$PWD/data php -S 127.0.0.1:8001 -t public >/dev/null 2>&1 & vite --host'",
-    "php": "HS_DATA=$PWD/data php -S 127.0.0.1:8001 -t public",
+    "dev": "sh -c 'trap \"kill 0\" EXIT; HS_USER=andre HS_DATA=$PWD/data php -S 127.0.0.1:8001 -t public >/dev/null 2>&1 & vite --host'",
+    "php": "HS_USER=andre HS_DATA=$PWD/data php -S 127.0.0.1:8001 -t public",
     "build": "vite build",
-    "preview": "npm run build && HS_DATA=$PWD/data php -S 0.0.0.0:8002 -t dist",
+    "preview": "npm run build && HS_USER=andre HS_DATA=$PWD/data php -S 0.0.0.0:8002 -t dist",
     "test": "node --test src/lib/",
     "deploy": "sh scripts/deploy.sh"
   },

@@ -49,7 +49,7 @@ npm test         # parser / page-move tests
 npm run preview  # production build served by PHP, like on the hosting
 ```
 
-Scripts are stored in `./data/` during development (git-ignored).
+Scripts are stored in `./data/andre/` during development (git-ignored); the dev scripts log you in as `HS_USER=andre`.
 
 ## Deploy (PHP shared hosting)
 
@@ -60,16 +60,27 @@ Scripts are stored in `./data/` during development (git-ignored).
 4. Make sure `data/` is writable by PHP. Check that `https://…/data/` returns 403 and the site asks for a password.
 5. On iPhone: open it in Safari → Share → *Add to Home Screen*.
 
-Server-side files: `data/*.md`, one backup per file (`*.md.bak`, previous version), deleted files are renamed to `*.md.deleted`.
+Deploy by git: `npm run deploy` (see `scripts/deploy.sh`).
+
+## Users
+
+Everyone in the password file can log in; each user has their own folder `data/<user>/` and sees only their scripts.
+The admin (`ADMIN` in `api.php`) adds users or resets their password via ⋯ → *Přidat / resetovat uživatele*: the app generates an easy password to send.
+Anyone changes their own password via ⋯ → *Změnit heslo* (PHP needs write access to the password file).
+To remove a user, delete their line from the password file.
+
+Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous version), deleted files are renamed to `*.md.deleted`.
 
 ## API (`api.php`)
 
 | action | method | body | result |
 |---|---|---|---|
-| `list` | GET | | `{ files: [{ name, mtime, size }] }` |
+| `list` | GET | | `{ files: [{ name, mtime, size }], user, admin }` |
 | `get&name=x.md` | GET | | `{ name, text, rev }` |
 | `save&name=x.md` | POST | `{ text, rev, force? }` | `{ rev }`, 409 if the file changed since `rev` |
 | `rename&name=x.md` | POST | `{ to }` | `{ name }` |
 | `delete&name=x.md` | POST | | `{ ok }` |
+| `password` | POST | `{ old, new }` | `{ ok }`, 403 if `old` is wrong |
+| `adduser` | POST | `{ name }` (admin) | `{ name, password, reset }` |
 
 POST requests need the header `X-Hyperscript: 1`.

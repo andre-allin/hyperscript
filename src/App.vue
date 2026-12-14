@@ -11,6 +11,8 @@ const isMobile = () => matchMedia('(max-width: 800px)').matches
 
 const editor = ref(null)
 const files = ref([])
+const user = ref('')
+const admin = ref(false)
 const name = ref('')
 const rev = ref(null)
 const status = ref('') // saved | dirty | saving | error
@@ -24,7 +26,8 @@ let outlineTimer = 0
 let saving = null
 
 // --- drafts: unsaved text survives a lost connection or a closed tab ---
-const draftKey = (n) => `hs:draft:${n}`
+const draftKey = (n) => `hs:draft:${user.value}:${n}`
+const lastKey = () => `hs:last:${user.value}`
 const saveDraft = () => name.value && localStorage.setItem(draftKey(name.value), text)
 const clearDraft = (n = name.value) => localStorage.removeItem(draftKey(n))
 
@@ -36,7 +39,10 @@ function setText (t, { reparse = true } = {}) {
 }
 
 async function refresh () {
-  files.value = await api.listFiles()
+  const d = await api.list()
+  files.value = d.files
+  user.value = d.user
+  admin.value = d.admin
 }
 
 async function open (n, { askDraft = true } = {}) {
@@ -53,7 +59,7 @@ async function open (n, { askDraft = true } = {}) {
 
   name.value = n
   rev.value = f.rev
-  localStorage.setItem('hs:last', n)
+  localStorage.setItem(lastKey(), n)
   setText(t)
   editor.value.setDoc(t)
   status.value = dirty ? 'dirty' : 'saved'
@@ -132,7 +138,7 @@ async function rename () {
   try { await api.renameFile(name.value, to) } catch (e) { return alert(e.message) }
   clearDraft()
   name.value = to
-  localStorage.setItem('hs:last', to)
+  localStorage.setItem(lastKey(), to)
   await refresh()
 }
 
@@ -145,6 +151,28 @@ async function remove () {
   await refresh()
   if (files.value.length) await open(files.value[0].name)
   else { setText(''); editor.value.setDoc('') }
+}
+
+// --- account ---
+async function changePassword () {
+  const old = prompt('Současné heslo:')
+  if (!old) return
+  const nw = prompt('Nové heslo (aspoň 8 znaků):')
+  if (!nw) return
+  if (prompt('Nové heslo ještě jednou:') !== nw) return alert('Hesla se neshodují.')
+  await flush()
+  try { await api.changePassword(old, nw) } catch (e) { return alert(e.message) }
+  alert('Heslo změněno. Prohlížeč se tě teď zeptá znovu – přihlas se novým heslem.')
+  location.reload()
+}
+
+async function addUser () {
+  const n = prompt('Jméno nového uživatele (malá písmena bez diakritiky).\nU existujícího se heslo resetuje:')
+  if (!n) return
+  let r
+  try { r = await api.addUser(n) } catch (e) { return alert(e.message) }
+  prompt(`${r.reset ? 'Heslo resetováno' : 'Uživatel vytvořen'}. Pošli mu:`,
+    `${location.origin}${location.pathname}\njméno: ${r.name}\nheslo: ${r.password}\n(heslo si změníš v menu ⋯ → Změnit heslo)`)
 }
 
 // --- outline ---
@@ -176,7 +204,7 @@ onMounted(async () => {
     status.value = 'error'
     return alert('Nepodařilo se spojit se serverem: ' + e.message)
   }
-  const last = localStorage.getItem('hs:last')
+  const last = localStorage.getItem(lastKey()) ?? localStorage.getItem('hs:last')
   const pick = files.value.find(f => f.name === last) ?? files.value[0]
   if (pick) await open(pick.name)
 })
@@ -207,6 +235,10 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
         <button :disabled="!name" @click="rename">Přejmenovat</button>
         <button :disabled="!name" @click="remove">Smazat</button>
         <button :disabled="!name" @click="save()">Uložit hned</button>
+        <hr>
+        <button @click="changePassword">Změnit heslo</button>
+        <button v-if="admin" @click="addUser">Přidat / resetovat uživatele</button>
+        <span v-if="user" class="menu-user">Přihlášen: {{ user }}</span>
       </div>
     </details>
 

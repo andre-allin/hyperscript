@@ -15,5 +15,7 @@ Require valid-user
 
 # Force HTTPS (Basic Auth sends the password with every request)
 RewriteEngine On
+# Pass the login to PHP when the hosting runs it as CGI/FPM (api.php reads the user name)
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]

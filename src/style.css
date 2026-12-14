@@ -71,6 +71,8 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 .menu-items button { padding: 10px 12px; border-radius: 6px; font-size: 15px; }
 .menu-items button:hover { background: var(--panel); }
 .menu-items button:disabled { opacity: .4; }
+.menu-items hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu-user { padding: 8px 12px 6px; font-size: 13px; color: var(--muted); }
 
 .status { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
