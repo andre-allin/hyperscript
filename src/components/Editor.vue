@@ -1,11 +1,11 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { EditorState, StateField, RangeSetBuilder } from '@codemirror/state'
+import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/state'
 import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
-import { autocompletion } from '@codemirror/autocomplete'
-import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames } from '../lib/syntax.js'
+import { autocompletion, completionKeymap, acceptCompletion, completionStatus, selectedCompletion } from '@codemirror/autocomplete'
+import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 
 const emit = defineEmits(['change', 'cursor', 'save'])
@@ -47,24 +47,43 @@ function onEnter (view) {
   return true
 }
 
-// Character names (frontmatter "Characters: …" + names already used) offered at the
-// start of a line that can become a character heading. Accepting inserts "Name:" and
-// a line break, so you continue straight with the dialog.
-function characterCompletions (ctx) {
+// Autocomplete from the frontmatter.
+// • Where a character heading can start (line start, below an empty line or Page/Panel):
+//   character names; accepting inserts "Name:" + line break, so you go straight on with dialog.
+// • Anywhere in the text: every frontmatter value ("Places: Misto, Centrala") and character
+//   name, completing the word being typed. Enter does NOT accept these (it would eat line
+//   breaks mid-sentence) — tap the suggestion or press Tab.
+function completions (ctx) {
   const line = ctx.state.doc.lineAt(ctx.pos)
-  const typed = line.text.slice(0, ctx.pos - line.from)
-  if (typed.length < 2 || !/^[^\s:[(][^:]*$/.test(typed) || line.text.length !== typed.length) return null
+  const before = line.text.slice(0, ctx.pos - line.from)
+  const word = before.match(/[\p{L}\p{N}]{2,}$/u)
+  if (!word) return null
   const text = ctx.state.doc.toString()
   const { lines, contentStart } = parse(text)
   const i = line.number - 1
+  if (i < contentStart) return null
+
+  const from = ctx.pos - word[0].length
+  const t = word[0].toLowerCase()
+  const match = (n) => n.toLowerCase().startsWith(t) && n.toLowerCase() !== t
+  // Keep the capital letter if the word was typed with one (start of a sentence).
+  const cased = (n) => (word[0][0] !== word[0][0].toLowerCase() ? n[0].toUpperCase() + n.slice(1) : n)
+
   const prev = i > 0 ? lines[i - 1].type : 'empty'
-  if (i < contentStart || !['empty', 'page', 'panel'].includes(prev)) return null
-  const t = typed.toLowerCase()
-  const options = characterNames(text)
-    .filter(n => n.toLowerCase().startsWith(t) && n.toLowerCase() !== t)
-    .map(n => ({ label: n, apply: n + ':\n', type: 'character' }))
-  return options.length ? { from: line.from, options, filter: false } : null
+  const headingSpot = from === line.from && line.text.length === before.length &&
+    ['empty', 'page', 'panel'].includes(prev)
+  const chars = headingSpot ? characterNames(text).filter(match) : []
+  const options = [
+    ...chars.map(n => ({ label: n, apply: n + ':\n', type: 'character' })),
+    ...vocabulary(text).filter(n => match(n) && !chars.includes(n))
+      .map(n => ({ label: n, apply: cased(n), type: 'word' }))
+  ]
+  return options.length ? { from, options, filter: false } : null
 }
+
+// Enter accepts only a character heading; for plain words it stays a line break.
+const acceptHeading = (view) =>
+  completionStatus(view.state) === 'active' && selectedCompletion(view.state)?.type === 'character' && acceptCompletion(view)
 
 const lineDeco = {}
 const lineClass = (cls) => (lineDeco[cls] ??= Decoration.line({ class: cls }))
@@ -121,7 +140,12 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
-  autocompletion({ override: [characterCompletions], icons: false }),
+  autocompletion({ override: [completions], icons: false, defaultKeymap: false }),
+  Prec.highest(keymap.of([
+    { key: 'Enter', run: acceptHeading },
+    { key: 'Tab', run: acceptCompletion },
+    ...completionKeymap.filter(b => b.key !== 'Enter')
+  ])),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
   keymap.of([

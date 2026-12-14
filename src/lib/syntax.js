@@ -57,6 +57,24 @@ export function characterNames (text) {
   return names
 }
 
+// Words for autocomplete in running text: every comma-separated value from any
+// frontmatter line ("Places: Misto, Centrala", "Characters: …") plus used character
+// names. Values must start with a letter (skips "Issue: 1", dates, …).
+export function vocabulary (text) {
+  const src = text.split('\n')
+  const { contentStart } = parse(text)
+  const words = characterNames(text)
+  for (let i = 1; i < contentStart; i++) {
+    const e = frontEntry(src[i])
+    if (!e) continue
+    for (let v of e[1].split(',')) {
+      v = v.trim()
+      if (/^\p{L}/u.test(v) && !words.some(x => x.toLowerCase() === v.toLowerCase())) words.push(v)
+    }
+  }
+  return words
+}
+
 const fmtRange = (start, end) => (end > start ? `${start}-${end}` : `${start}`)
 
 /**

@@ -109,3 +109,19 @@ Mike: (OS)
   BANG`
   assert.deepEqual(characterNames(text), ['John', 'Carl', 'Eva', 'Mike'])
 })
+
+test('vocabulary: all frontmatter values + characters', async () => {
+  const { vocabulary } = await import('./syntax.js')
+  const text = `T
+Issue: 1
+Characters: John
+Places: misto, Centrala
+Deadline: 14. 1.
+
+PAGE
+
+Panel
+Carl:
+  Hi.`
+  assert.deepEqual(vocabulary(text), ['John', 'Carl', 'misto', 'Centrala'])
+})
