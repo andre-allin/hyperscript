@@ -10,7 +10,8 @@
     "php": "HS_DATA=$PWD/data php -S 127.0.0.1:8001 -t public",
     "build": "vite build",
     "preview": "npm run build && HS_DATA=$PWD/data php -S 0.0.0.0:8002 -t dist",
-    "test": "node --test src/lib/"
+    "test": "node --test src/lib/",
+    "deploy": "sh scripts/deploy.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
