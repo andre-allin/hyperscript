@@ -48,7 +48,8 @@ function onEnter (view) {
 }
 
 // Character names (frontmatter "Characters: …" + names already used) offered at the
-// start of a line that can become a character heading. Accepting inserts "Name:".
+// start of a line that can become a character heading. Accepting inserts "Name:" and
+// a line break, so you continue straight with the dialog.
 function characterCompletions (ctx) {
   const line = ctx.state.doc.lineAt(ctx.pos)
   const typed = line.text.slice(0, ctx.pos - line.from)
@@ -61,7 +62,7 @@ function characterCompletions (ctx) {
   const t = typed.toLowerCase()
   const options = characterNames(text)
     .filter(n => n.toLowerCase().startsWith(t) && n.toLowerCase() !== t)
-    .map(n => ({ label: n, apply: n + ':', type: 'character' }))
+    .map(n => ({ label: n, apply: n + ':\n', type: 'character' }))
   return options.length ? { from: line.from, options, filter: false } : null
 }
 
