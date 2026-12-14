@@ -1,0 +1,34 @@
+# Hyperscript – notes for Claude
+
+Web editor for comic scripts (Superscript syntax), used mainly on **iPad (landscape, keyboard up) and iPhone**,
+also desktop. Owner writes in Czech; **app UI is Czech**, code/comments English. KISS: Vue 3 `<script setup>` +
+Vite + CodeMirror 6 + SortableJS, no router/store/TS/React, minimal deps. Backend = one PHP file on shared hosting.
+README.md = user-facing docs (syntax, deploy, API) – keep it in sync when behaviour changes.
+
+## Map
+
+| file | what |
+|---|---|
+| `src/lib/syntax.js` | **the core**: `parse(text)` → `{ lines, pages, contentStart, title }`. Per-line `type` (title/front/page/panel/character/dialog/special/heading/hr/text/empty), page/panel numbering (`start`/`end`), `desc: true` on scene-description lines. `pages[]` with `label`, `desc`, `panels[]` drives the outline. Also frontmatter helpers (`frontEntry`, `characterNames`, `vocabulary`) and `renameSpeaker`. Pure, tested. |
+| `src/lib/pages.js` | `renumber`, `splitPages`, `movePage` (drag in outline) – pure text→text. |
+| `src/lib/shortcuts.js` | Enter shortcuts: `P`→PAGE, `p`→Panel, `:`/`::`→recent character. Returns new text or null. |
+| `src/lib/lib.test.js` | `npm test` (node:test). Add a test for every parser rule. |
+| `src/components/Editor.vue` | CodeMirror setup. One `StateField` re-parses the whole doc on every change and builds line classes `hs-<type>` + marks. Compact dialog (`CHARACTER:` + first dialog line shown on one row via a replace deco, atomic for the cursor; file text unchanged). Number pills (`NumWidget`, red = wrong written number). Autocomplete from frontmatter. Rename watch for `Characters:`. Emits `change`, `cursor` (line), `visible` ({top,bottom} fractional lines on screen, clipped by visualViewport = iPad keyboard), `save`. Exposes `setDoc`, `replaceAll` (minimal diff → keeps cursor/undo), `scrollToLine`, `focus`. |
+| `src/components/Outline.vue` | Sidebar: title, pages (≡ drag handle via Sortable, `forceFallback` for iOS), panels. Page with a description → description is the bold uppercase headline, `PAGE n` a small grey label. `.o-view` = animated box showing the editor's visible range: rows with `data-line` are anchors, y interpolated between them. Outline auto-scrolls to follow it. Cursor page = tinted handle (`li.active`). |
+| `src/App.vue` | Files, autosave (1.5 s, `rev` sha1 → 409 conflict prompt), localStorage drafts `hs:draft:<user>:<file>`, login form, ⋯ menu, outline jump/move. Outline re-parse is debounced 250 ms while typing. |
+| `src/style.css` | All styles, CSS vars (light/dark). Editor font = `--fs`/`--lh` (15px; 14px on coarse-pointer landscape ≥900px = iPad). Editor line classes `.hs-*`, outline `.o-*`. |
+| `src/lib/api.js` / `public/api.php` | JSON API, files in `data/<user>/*.md` (+ `.bak`, `.deleted`). Cookie login signed with `data/.secret`, users in `../.htpasswd-hyperscript`. POSTs need header `X-Hyperscript: 1`. `HS_USER`/`HS_DATA` env for local dev. Admin = `andre`. |
+| `src/lib/debug.js` | `?debug` tap inspector (temporary, for an old-iPad touch bug). |
+| `scripts/deploy.sh` | `npm run deploy`: needs clean tree; tests, builds, replaces only `hyperscript/` in hosting repo branch `production`, pushes. |
+| `examples/ukazka.md` | sample script. |
+
+## Syntax rules worth remembering
+- Line 0 = title; lines until the first PAGE / special (`Characters`, `Notes`…) / `# ` / hr = frontmatter (`Key: value`).
+- PAGE/Panel headings: `PAGE`, `PAGE 3`, `PAGES 2-3`, `2 pages` (case-insensitive); panel numbering restarts per page.
+- `NAME:` (optionally `(OS)` / `[..]`) = character; lines below it (until blank) are dialog, indentation optional.
+- **Scene description** = first text paragraph right under a PAGE/Panel heading (blank lines before it ok; ends at blank line or non-text) → italic in editor; first such line under PAGE (before Panel 1) = page title in outline.
+
+## Working with the owner
+- They test live on `npm run dev` (Vite :5173 + PHP :8001, already running usually) and iterate on look; commit only when asked; deploy only when asked (`npm run deploy`).
+- After changes: `npm test` + `npx vite build` as a sanity check. No browser verification available from here – say so.
+- iOS gotchas: `maximum-scale=1` in viewport stops focus-zoom for <16px text; Safari does not resize the layout viewport for the keyboard → use `visualViewport`.

@@ -35,6 +35,7 @@ After a page/panel shortcut, all page and panel headings are renumbered (also vi
 Numbers in a grey pill are computed for headings without a number; a red pill means the written number doesn't match the order.
 
 **Outline** (☰): tap a page/panel to jump there, drag a page by its ≡ handle to move it. Moving renumbers `PAGE n` headings; Cmd+Z undoes it.
+The first line of text right under `PAGE` (before the first panel) is the scene title shown in the outline. The shaded box in the outline follows the part of the script that's on screen.
 
 Saves automatically 1.5 s after you stop typing. Unsaved text is also kept in the browser, so nothing is lost when the connection drops.
 
@@ -75,6 +76,7 @@ Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous
 
 ## Editing aids
 
+- **Scene descriptions:** the first paragraph right under a page or panel heading is shown in italics.
 - **Compact dialog:** a character line and its first dialog line are shown side by side (name column on the left). Display only; the file keeps them on separate lines.
 - **Rename:** change a name in `Characters:` (`Harry` → `Sally`) and leave the line; the app offers to rename the speaker headings (`HARRY:` → `SALLY:`). Descriptions and dialog are left alone. One Cmd+Z undoes it.
 - **`?debug`** in the URL shows a tap inspector strip (which element is under the finger) for diagnosing touch problems.
