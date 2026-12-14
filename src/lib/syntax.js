@@ -29,6 +29,34 @@ export function writtenNumber (line) {
   return m ? +m[1] : null
 }
 
+// Frontmatter line "Key: value" → [key, value], or null.
+export function frontEntry (line) {
+  const m = line.match(/^\s*([^:\s][^:]*?)\s*:\s*(.*)$/)
+  return m ? [m[1], m[2].trim()] : null
+}
+
+export const isCharactersKey = (k) => /^(?:characters|postavy)$/i.test(k)
+
+// Names listed in the frontmatter ("Characters: John, Carl"), then names used in
+// character headings — for autocomplete. Case-insensitive dedupe, first spelling wins.
+export function characterNames (text) {
+  const src = text.split('\n')
+  const { lines, contentStart } = parse(text)
+  const names = []
+  const add = (n) => {
+    n = n.trim()
+    if (n && !names.some(x => x.toLowerCase() === n.toLowerCase())) names.push(n)
+  }
+  for (let i = 1; i < contentStart; i++) {
+    const e = frontEntry(src[i])
+    if (e && isCharactersKey(e[0])) e[1].split(',').forEach(add)
+  }
+  for (let i = contentStart; i < src.length; i++) {
+    if (lines[i].type === 'character') add(src[i].replace(/:+.*$/, '').replace(/^\[.*\]$/, ''))
+  }
+  return names
+}
+
 const fmtRange = (start, end) => (end > start ? `${start}-${end}` : `${start}`)
 
 /**

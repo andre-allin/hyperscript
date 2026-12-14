@@ -163,3 +163,19 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
   text-transform: none; letter-spacing: 0; user-select: none; -webkit-user-select: none;
 }
 .hs-num-warn { color: var(--warn); border-color: currentColor; }
+
+/* frontmatter "Key: value" */
+.hs-fkey { font-size: .8em; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.hs-fname { color: var(--char); font-weight: 700; text-transform: uppercase; }
+
+/* character autocomplete */
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .12); padding: 4px; overflow: hidden;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul { font-family: var(--font); max-height: 12em; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 8px 12px; border-radius: 6px; color: var(--char); font-weight: 700; text-transform: uppercase;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--panel); color: var(--char); }
+.cm-completionMatchedText { text-decoration: none; }

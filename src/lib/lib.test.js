@@ -83,3 +83,29 @@ test('movePage moves blocks, renumbers, keeps spacing', () => {
   assert.ok(out.endsWith('Splash.\n'))
   assert.equal(movePage(out, 0, 2), renumber(script))
 })
+
+test('frontmatter entries', async () => {
+  const { frontEntry } = await import('./syntax.js')
+  assert.deepEqual(frontEntry('Characters: John, Carl'), ['Characters', 'John, Carl'])
+  assert.deepEqual(frontEntry('Issue:1'), ['Issue', '1'])
+  assert.equal(frontEntry('Written by Me'), null)
+})
+
+test('character names: frontmatter first, then used, deduped', async () => {
+  const { characterNames } = await import('./syntax.js')
+  const text = `T
+Characters: John, Carl ,
+Postavy: Eva
+
+PAGE
+
+Panel
+JOHN:
+  Hi.
+
+Mike: (OS)
+  Yo.
+[SFX]:
+  BANG`
+  assert.deepEqual(characterNames(text), ['John', 'Carl', 'Eva', 'Mike'])
+})

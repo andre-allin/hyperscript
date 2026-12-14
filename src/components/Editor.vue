@@ -4,7 +4,8 @@ import { EditorState, StateField, RangeSetBuilder } from '@codemirror/state'
 import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
-import { parse, writtenNumber } from '../lib/syntax.js'
+import { autocompletion } from '@codemirror/autocomplete'
+import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 
 const emit = defineEmits(['change', 'cursor', 'save'])
@@ -46,8 +47,47 @@ function onEnter (view) {
   return true
 }
 
+// Character names (frontmatter "Characters: …" + names already used) offered at the
+// start of a line that can become a character heading. Accepting inserts "Name:".
+function characterCompletions (ctx) {
+  const line = ctx.state.doc.lineAt(ctx.pos)
+  const typed = line.text.slice(0, ctx.pos - line.from)
+  if (typed.length < 2 || !/^[^\s:[(][^:]*$/.test(typed) || line.text.length !== typed.length) return null
+  const text = ctx.state.doc.toString()
+  const { lines, contentStart } = parse(text)
+  const i = line.number - 1
+  const prev = i > 0 ? lines[i - 1].type : 'empty'
+  if (i < contentStart || !['empty', 'page', 'panel'].includes(prev)) return null
+  const t = typed.toLowerCase()
+  const options = characterNames(text)
+    .filter(n => n.toLowerCase().startsWith(t) && n.toLowerCase() !== t)
+    .map(n => ({ label: n, apply: n + ':', type: 'character' }))
+  return options.length ? { from: line.from, options, filter: false } : null
+}
+
 const lineDeco = {}
 const lineClass = (cls) => (lineDeco[cls] ??= Decoration.line({ class: cls }))
+
+const keyMark = Decoration.mark({ class: 'hs-fkey' })
+const nameMark = Decoration.mark({ class: 'hs-fname' })
+
+// "Key: value" in the frontmatter: dim the key, highlight each name in "Characters:".
+function addFrontMarks (b, line) {
+  const e = frontEntry(line.text)
+  if (!e) return
+  const colon = line.text.indexOf(':')
+  b.add(line.from, line.from + colon + 1, keyMark)
+  if (!isCharactersKey(e[0])) return
+  const re = /[^,]+/g
+  let m
+  while ((m = re.exec(line.text.slice(colon + 1)))) {
+    const lead = m[0].length - m[0].trimStart().length
+    const name = m[0].trim()
+    if (!name) continue
+    const from = line.from + colon + 1 + m.index + lead
+    b.add(from, from + name.length, nameMark)
+  }
+}
 
 function buildDecorations (state) {
   const { lines } = parse(state.doc.toString())
@@ -57,6 +97,7 @@ function buildDecorations (state) {
     if (info.type === 'empty' || info.type === 'text') continue
     const line = state.doc.line(i + 1)
     b.add(line.from, line.from, lineClass(`hs-${info.type}${info.level ? ' hs-h' + info.level : ''}`))
+    if (info.type === 'front') addFrontMarks(b, line)
     if (info.start) {
       const written = writtenNumber(line.text)
       const range = info.end > info.start ? `${info.start}–${info.end}` : `${info.start}`
@@ -79,6 +120,7 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
+  autocompletion({ override: [characterCompletions], icons: false }),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
   keymap.of([
