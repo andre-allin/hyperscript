@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/state'
-import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips } from '@codemirror/view'
+import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips, runScopeHandlers } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
@@ -47,6 +47,22 @@ function onEnter (view) {
   view.dispatch({ changes: diff(view.state.doc.toString(), out), selection: { anchor: cursor }, scrollIntoView: true, userEvent: 'input.shortcut' })
   return true
 }
+
+// One press = one Enter. On iOS CodeMirror lets Safari insert the line break as well and
+// merges the two only if it comes within 50 ms; a late one would count as a second Enter.
+// Also swallows an accidental double tap.
+let lastEnter = 0
+function enterGuard () {
+  const now = Date.now()
+  if (now - lastEnter < 120) return true
+  lastEnter = now
+  return false
+}
+const nativeEnter = EditorView.inputHandler.of((view, from, to, text) => {
+  if (text !== '\n' || from !== to) return false
+  if (Date.now() - lastEnter < 400) return true // late echo of a key that's already handled
+  return runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor')
+})
 
 // Apply a { text, pos } result from lib/speech.js (null = leave it to the default key handling).
 function applySpeech (view, r, userEvent) {
@@ -285,11 +301,13 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
+  nativeEnter,
   typeInDialog,
   renameWatch,
   keyboardAware,
-  autocompletion({ override: [completions], icons: false, defaultKeymap: false, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
+  autocompletion({ override: [completions], icons: false, defaultKeymap: false, interactionDelay: 0, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
   Prec.highest(keymap.of([
+    { key: 'Enter', run: enterGuard, shift: enterGuard },
     { key: 'Tab', run: acceptCompletion },
     ...completionKeymap
   ])),
