@@ -165,3 +165,61 @@ test('scene description: first paragraph under a page / panel', () => {
   assert.deepEqual(desc, [4, 5, 9])
   assert.equal(pages[0].desc, 'A street.')
 })
+
+// "|" marks the cursor.
+const key = (fn, s) => {
+  const r = fn(s.replace('|', ''), s.indexOf('|'))
+  return r && r.text.slice(0, r.pos) + '|' + r.text.slice(r.pos)
+}
+const H = 'T\nCharacters: Hero, Eva\n\nPAGE 1\n\nPanel 1\nA street.\n\n'
+
+test('speech: Enter', async () => {
+  const { speechEnter, speakerAt } = await import('./speech.js')
+  const enter = (a, b) => assert.equal(key(speechEnter, H + a), b === null ? null : H + b)
+  enter('HERO:\nHi|', 'HERO:\nHi\n\n|') // end of a speech → next speech
+  enter('HERO:\nHi|\n\nPanel 2', 'HERO:\nHi\n\n|\n\nPanel 2')
+  enter('HERO:\nHi|\n\n\n\nPanel 2', 'HERO:\nHi\n\n|\n\nPanel 2') // reuses empty lines
+  enter('HERO:\nH|i', null) // inside → plain line break
+  enter('HERO:\nHi|\nthere', null)
+  enter('HERO:\n|Hi', 'HERO:\n|Hi') // never cuts the dialog off
+  enter('HERO:|\nHi', 'HERO:\n|Hi')
+  enter('HE|RO:\n  Hi', 'HERO:\n  |Hi')
+  enter('HERO:|', 'HERO:\n|')
+  enter('HERO:|\n\nPanel 2', 'HERO:\n|\n\nPanel 2')
+  enter('HERO: (OS|', 'HERO: (OS)\n|')
+  enter('HERO|', 'HERO:\n|') // forgotten colon
+  enter('hero (OS)|', 'hero: (OS)\n|')
+  enter('HERO|\nHi', 'HERO:\n|Hi') // lost colon, dialog still there
+  enter('Somebody|', null)
+  enter('Hero runs.|', null)
+  enter('Eva: Hi there|', 'Eva:\nHi there\n\n|') // all on one line
+  enter('EVA: (OS) Hi|', 'EVA: (OS)\nHi\n\n|')
+  enter('[SFX]: BANG|', '[SFX]:\nBANG\n\n|')
+  enter("Hero's POV: a sign|", null)
+  const r = speakerAt(H + 'he\nHi', 8, 'Hero')
+  assert.equal(r.text, H + 'Hero:\nHi')
+})
+
+test('speech: Backspace and Delete keep the colon', async () => {
+  const { speechBackspace, speechDelete } = await import('./speech.js')
+  const back = (a, b) => assert.equal(key(speechBackspace, H + a), b === null ? null : H + b)
+  back('HERO:\n|Hi', 'HERO|:\nHi')
+  back('HERO:\n  |Hi', 'HERO|:\n  Hi')
+  back('HERO:\n|', 'HERO|:\n')
+  back('HERO: (OS)\n|Hi', 'HERO: (OS)|\nHi')
+  back('HERO:| (OS)\nHi', 'HERO|: (OS)\nHi')
+  back('HERO:|', null) // nothing below yet → colon can be deleted
+  back('HERO|:\nHi', null) // edits the name
+  back('|:\nHi', '|Hi') // name gone → heading gone
+  back('HERO:\nHi\n\n|', null) // back to the same speech
+  const del = (a, b) => assert.equal(key(speechDelete, H + a), b === null ? null : H + b)
+  del('HERO|:\nHi', 'HERO:|\nHi')
+  del('HERO:|\n  Hi', 'HERO:\n  |Hi')
+  del('HERO:\n|Hi', null)
+})
+
+test('character heading holds while its note is being typed', () => {
+  const types = (l) => parse('T\n\nPAGE 1\n' + l).lines[3].type
+  assert.equal(types('HERO: (whis'), 'character')
+  assert.equal(types('Note: (see) more'), 'text')
+})

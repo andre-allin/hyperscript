@@ -51,7 +51,7 @@ PAGE 4
 Kdo mluví
 
 Panel 1
-Jméno a dvojtečka udělají postavu. Co napíšeš hned pod ni, je její replika. Prázdný řádek repliku ukončí.
+Jméno a dvojtečka udělají postavu. Co napíšeš hned pod ni, je její replika. Enter na konci repliky tě posune rovnou na další. Když chceš v replice zůstat, dej Shift a Enter.
 
 KLÁRA: (ŠEPTEM)
 Do závorky patří, jak to říkám.

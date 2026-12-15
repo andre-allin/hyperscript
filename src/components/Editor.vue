@@ -1,12 +1,13 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/state'
-import { EditorView, Decoration, WidgetType, keymap, drawSelection } from '@codemirror/view'
-import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips } from '@codemirror/view'
+import { history, defaultKeymap, historyKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
-import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker } from '../lib/syntax.js'
+import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker, splitSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
+import { speakerAt, speechEnter, speechBackspace, speechDelete } from '../lib/speech.js'
 
 const emit = defineEmits(['change', 'cursor', 'save', 'visible'])
 const el = ref(null)
@@ -47,6 +48,20 @@ function onEnter (view) {
   return true
 }
 
+// Apply a { text, pos } result from lib/speech.js (null = leave it to the default key handling).
+function applySpeech (view, r, userEvent) {
+  if (!r) return false
+  const old = view.state.doc.toString()
+  view.dispatch({ ...(r.text !== old && { changes: diff(old, r.text), userEvent }), selection: { anchor: r.pos }, scrollIntoView: true })
+  return true
+}
+const speechKey = (fn, userEvent) => (view) => {
+  const sel = view.state.selection.main
+  return sel.empty && applySpeech(view, fn(view.state.doc.toString(), sel.head), userEvent)
+}
+const onBackspace = speechKey(speechBackspace, 'delete.backward')
+const onDelete = speechKey(speechDelete, 'delete.forward')
+
 // Autocomplete from the frontmatter.
 // • Where a character heading can start (line start, below an empty line or Page/Panel):
 //   character names; accepting inserts "Name:" + line break, so you go straight on with dialog.
@@ -72,9 +87,11 @@ function completions (ctx) {
   const prev = i > 0 ? lines[i - 1].type : 'empty'
   const headingSpot = from === line.from && line.text.length === before.length &&
     ['empty', 'page', 'panel'].includes(prev)
-  const chars = headingSpot ? characterNames(text).filter(match) : []
+  // A fully typed name is offered too (first), so Enter takes it and not a longer one.
+  const full = (n) => n.toLowerCase() === t
+  const chars = headingSpot ? characterNames(text).filter(n => match(n) || full(n)).sort((a, b) => full(b) - full(a)) : []
   const options = [
-    ...chars.map(n => ({ label: n, apply: n + ':\n', type: 'character' })),
+    ...chars.map(n => ({ label: n, apply: (view) => applySpeech(view, speakerAt(view.state.doc.toString(), i, n), 'input.complete'), type: 'character' })),
     ...vocabulary(text).filter(n => match(n) && !chars.includes(n))
       .map(n => ({ label: n, apply: cased(n), type: 'word' }))
   ]
@@ -117,8 +134,9 @@ const joinDeco = Decoration.replace({})
 // The file text stays exactly the same.
 function addSpeech (b, atoms, charLine, dlgLine) {
   b.add(charLine.from, charLine.from, lineClass('hs-speech'))
-  const colon = charLine.text.search(/:+\s*(?:\(.*\)|\[.*\])?\s*$/)
-  const colons = charLine.text.slice(colon).match(/^:+/)[0].length
+  const speaker = splitSpeaker(charLine.text)
+  const colon = speaker.name.length
+  const colons = speaker.colons.length
   b.add(charLine.from, charLine.from + colon + colons, speakerMark) // name + colon = the name column
   b.add(charLine.from + colon, charLine.from + colon + colons, colonMark)
   if (charLine.from + colon + colons < charLine.to) b.add(charLine.from + colon + colons, charLine.to, extraMark)
@@ -203,6 +221,24 @@ const renameWatch = EditorView.updateListener.of((u) => {
   if (!frontSnap && here) frontSnap = here
 })
 
+// Bottom of the editor that can really be seen: the iPad keyboard covers the page without
+// resizing it, only visualViewport knows.
+function visibleBottom (view) {
+  const bottom = view.scrollDOM.getBoundingClientRect().bottom
+  const vv = window.visualViewport
+  return vv ? Math.min(bottom, vv.offsetTop + vv.height) : bottom
+}
+// Suggestions open above the line when there's no room below; the cursor scrolls clear of the keyboard.
+const keyboardAware = [
+  tooltips({
+    tooltipSpace: (view) => ({
+      top: view.scrollDOM.getBoundingClientRect().top, bottom: visibleBottom(view),
+      left: 0, right: document.documentElement.clientWidth
+    })
+  }),
+  EditorView.scrollMargins.of((view) => ({ bottom: Math.max(0, view.scrollDOM.getBoundingClientRect().bottom - visibleBottom(view)) }))
+]
+
 // Which lines are on screen (fractional, 0-based), for the outline's scroll box.
 // Clipped to the visual viewport, so the iPad keyboard counts as covering the text.
 function lineAtY (view, y) {
@@ -217,8 +253,7 @@ function reportVisible () {
     visFrame = 0
     if (!view) return
     const r = view.scrollDOM.getBoundingClientRect()
-    const vv = window.visualViewport
-    const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : r.bottom)
+    const bottom = visibleBottom(view)
     if (bottom <= r.top) return
     emit('visible', { top: lineAtY(view, r.top), bottom: lineAtY(view, bottom) })
   })
@@ -230,6 +265,7 @@ const extensions = () => [
   search({ top: true }),
   highlight,
   renameWatch,
+  keyboardAware,
   autocompletion({ override: [completions], icons: false, defaultKeymap: false, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
   Prec.highest(keymap.of([
     { key: 'Tab', run: acceptCompletion },
@@ -239,7 +275,10 @@ const extensions = () => [
   EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
   keymap.of([
     { key: 'Mod-s', preventDefault: true, run: () => { emit('save'); return true } },
-    { key: 'Enter', run: onEnter },
+    { key: 'Enter', run: onEnter, shift: insertNewlineAndIndent }, // Shift-Enter = next line of the same speech
+    { key: 'Enter', run: speechKey(speechEnter, 'input.speech') },
+    ...['Backspace', 'Alt-Backspace', 'Mod-Backspace'].map(key => ({ key, run: onBackspace })),
+    { key: 'Delete', run: onDelete },
     indentWithTab,
     ...defaultKeymap, ...historyKeymap, ...searchKeymap
   ]),

@@ -31,6 +31,11 @@ Dialog right below it…       ← lines below a character (or indented by 2 spa
 | `p` | new panel, `Panel n` |
 | `:` / `::` | the last / second-to-last character name used |
 
+**Writing speeches:** Enter after the name goes to its dialog, Enter at the end of the dialog goes to the next speech
+(with an empty line between). Shift+Enter, or Enter and one Backspace, stays in the same speech. A known character works
+without the colon (`HERO` + Enter) and on one line too (`HERO: Hello` + Enter). Backspace at the start of a dialog jumps
+back to the name; the colon stays as long as the dialog is there. Deleting the whole name turns the dialog into plain text.
+
 After a page/panel shortcut, all page and panel headings are renumbered (also via ⋯ → *Přečíslovat*).
 Numbers in a grey pill are computed for headings without a number; a red pill means the written number doesn't match the order.
 

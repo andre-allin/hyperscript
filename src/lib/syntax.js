@@ -4,7 +4,8 @@
 export const RE = {
   page: /^PAGES?\s*$|^PAGES?\s*\d+\s*(?:-\s*\d+)?\s*\.?\s*$|^\d+\s*PAGES?\s*$/i,
   panel: /^Panels?\s*$|^Panels?\s*\d+\s*(?:-\s*\d+)?\s*\.?\s*$|^\d+\s*Panels?\s*$/i,
-  character: /^(?:[^\s:][^\n:]*)?:+\s*(?:\(.*\)|\[.*\])?\s*$/,
+  // The note after the colon may still be open ("HERO: (whis"), so the heading holds while typing.
+  character: /^(?:[^\s:][^\n:]*)?:+\s*(?:\(.*\)|\[.*\]|\([^)]*|\[[^\]]*)?\s*$/,
   dialog: /^(?: {2}|\t)\s*\S/,
   special: /^(?:Characters|Notes|Outline|Summary)\s*$/i,
   heading: /^(#{1,6})\s+\S/,
@@ -13,6 +14,12 @@ export const RE = {
 
 // Lines that end the frontmatter (same as Superscript's firstHeadingRegex).
 const isContentStart = (l) => RE.page.test(l) || RE.special.test(l) || /^#\s+\S/.test(l) || RE.hr.test(l)
+
+// Character heading → { name, colons, extra }: "HERO: (OS)" → "HERO", ":", " (OS)".
+export function splitSpeaker (line) {
+  const [, name, colons, extra] = line.match(/^([^:]*)(:*)(.*)$/)
+  return { name, colons, extra }
+}
 
 // How many pages/panels a heading covers: "PAGES 3-4" → 2, "4 panels" → 4, "PAGE" → 1.
 export function headingWidth (line) {
