@@ -15,21 +15,24 @@ function locate (text, pos) {
 const at = (src, i, col) => ({ text: src.join('\n'), pos: src.slice(0, i).reduce((n, l) => n + l.length + 1, 0) + col })
 
 const indent = (l) => l.match(/^[ \t]*/)[0].length
-const free = (src, i) => i >= src.length || !src[i].trim()
-
-// Cursor goes to the dialog of the heading on line `i`: an existing one, a spare empty line, or a new line.
+// Cursor goes to the dialog of the heading on line `i`: the existing one or a new line.
+// (Never an empty line already there: it's shown next to the name, so the text below would jump up.)
 function toDialog (src, i) {
   const next = src[i + 1]
   const hasDialog = next?.trim() && parse(src.join('\n')).lines[i + 1].type === 'dialog'
   if (hasDialog) return at(src, i + 1, indent(next))
-  if (next === undefined || next.trim() || !free(src, i + 2)) src.splice(i + 1, 0, '')
-  return at(src, i + 1, src[i + 1].length)
+  src.splice(i + 1, 0, '')
+  return at(src, i + 1, 0)
 }
 
-// Cursor goes below the speech ending on line `i`, with one empty line between.
+// Cursor goes below the speech ending on line `i`, with one empty line between
+// and one left before whatever follows; empty lines already there are used first.
 function toNextSpeech (src, i) {
-  const spare = src.length > i + 2 && free(src, i + 1) && free(src, i + 2) && free(src, i + 3)
-  if (!spare) src.splice(i + 1, 0, '', '')
+  let empty = 0
+  while (i + 1 + empty < src.length && !src[i + 1 + empty].trim()) empty++
+  const atEnd = i + 1 + empty === src.length
+  const need = atEnd || !empty ? 2 : 3
+  for (let k = empty; k < need; k++) src.splice(i + 1, 0, '')
   return at(src, i + 2, src[i + 2].length)
 }
 
@@ -94,6 +97,7 @@ export function speechBackspace (text, pos) {
   if (i > 0 && lines[i - 1].type === 'character' && ['dialog', 'empty'].includes(lines[i].type) && col <= indent(src[i])) {
     if (lines[i].type === 'empty' && col > 0) return null
     const { name, extra } = splitSpeaker(src[i - 1])
+    if (name && lines[i].type === 'empty') src.splice(i, 1) // Enter makes it again
     if (name) return at(src, i - 1, extra.trim() ? src[i - 1].length : name.length)
     if (lines[i].type === 'empty') return null
   }

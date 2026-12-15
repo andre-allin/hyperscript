@@ -187,6 +187,9 @@ test('speech: Enter', async () => {
   enter('HERO:|', 'HERO:\n|')
   enter('HERO:\n|', 'HERO:\n|') // empty dialog → stays in it
   enter('HERO:|\n\nPanel 2', 'HERO:\n|\n\nPanel 2')
+  enter('HERO:|\n\n\nPanel 2', 'HERO:\n|\n\n\nPanel 2') // empty lines below stay
+  enter('HERO|\n\n\nPanel 2', 'HERO:\n|\n\n\nPanel 2')
+  enter('HERO:\nHi|\n\n\nPanel 2', 'HERO:\nHi\n\n|\n\nPanel 2')
   enter('HERO: (OS|', 'HERO: (OS)\n|')
   enter('HERO|', 'HERO:\n|') // forgotten colon
   enter('hero (OS)|', 'hero: (OS)\n|')
@@ -206,7 +209,8 @@ test('speech: Backspace and Delete keep the colon', async () => {
   const back = (a, b) => assert.equal(key(speechBackspace, H + a), b === null ? null : H + b)
   back('HERO:\n|Hi', 'HERO|:\nHi')
   back('HERO:\n  |Hi', 'HERO|:\n  Hi')
-  back('HERO:\n|', 'HERO|:\n')
+  back('HERO:\n|', 'HERO|:')
+  back('HERO:\n|\n\nPanel 2', 'HERO|:\n\nPanel 2')
   back('HERO: (OS)\n|Hi', 'HERO: (OS)|\nHi')
   back('HERO:| (OS)\nHi', 'HERO|: (OS)\nHi')
   back('HERO:|', null) // nothing below yet → colon can be deleted
