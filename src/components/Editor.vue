@@ -4,7 +4,7 @@ import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/stat
 import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips, runScopeHandlers } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
-import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
+import { autocompletion, completionKeymap, acceptCompletion, completionStatus } from '@codemirror/autocomplete'
 import { RE, parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker, splitSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 import { speakerAt, speechEnter, speechBackspace, speechDelete } from '../lib/speech.js'
@@ -48,21 +48,44 @@ function onEnter (view) {
   return true
 }
 
-// One press = one Enter. On iOS CodeMirror lets Safari insert the line break as well and
-// merges the two only if it comes within 50 ms; a late one would count as a second Enter.
-// Also swallows an accidental double tap.
-let lastEnter = 0
+// One press = one Enter. On iOS CodeMirror runs the key handlers within 50 ms, but Safari also
+// inserts its own line break, sometimes later than that. Such an echo of a handled press is
+// cancelled here, otherwise the cursor lands two lines lower. Also swallows an accidental double tap.
+let lastEnter = 0 // when the handlers last ran
+let handled = false // the current press already went through the handlers
+let picking = false // pressed with the suggestions open, not handled yet
 function enterGuard () {
   const now = Date.now()
+  handled = true
+  picking = false
   if (now - lastEnter < 120) return true
   lastEnter = now
   return false
 }
-const nativeEnter = EditorView.inputHandler.of((view, from, to, text) => {
-  if (text !== '\n' || from !== to) return false
-  if (Date.now() - lastEnter < 400) return true // late echo of a key that's already handled
-  return runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor')
-})
+const iosEnter = [
+  EditorView.domEventObservers({
+    keydown (e, view) {
+      if (e.synthetic) return // CodeMirror's own replay of the press
+      handled = false
+      picking = e.key === 'Enter' && completionStatus(view.state) === 'active'
+    }
+  }),
+  EditorView.domEventHandlers({
+    beforeinput (e) {
+      const echo = /^insert(?:Paragraph|LineBreak)$/.test(e.inputType) && handled && Date.now() - lastEnter < 1000
+      // Autocorrect fired by Enter would close the suggestions before one is accepted.
+      const range = e.getTargetRanges?.()[0]
+      const correction = picking && (e.inputType === 'insertReplacementText' || (e.inputType === 'insertText' && range && !range.collapsed))
+      if (!echo && !correction) return false
+      if (echo) handled = false
+      e.preventDefault()
+      return true
+    }
+  }),
+  // A line break that came without any key event.
+  EditorView.inputHandler.of((view, from, to, text) =>
+    /^\n+$/.test(text) && from === to && runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor'))
+]
 
 // Apply a { text, pos } result from lib/speech.js (null = leave it to the default key handling).
 function applySpeech (view, r, userEvent) {
@@ -301,7 +324,7 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
-  nativeEnter,
+  iosEnter,
   typeInDialog,
   renameWatch,
   keyboardAware,
