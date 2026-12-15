@@ -176,6 +176,8 @@ if (!is_dir($dir)) {
         foreach (array_merge(glob("$base/*.md") ?: [], glob("$base/*.md.*") ?: []) as $f) {
             rename($f, "$dir/" . basename($f));
         }
+    } else {
+        @copy(__DIR__ . '/vitej.md', "$dir/Vítej.md"); // welcome script / tutorial
     }
 }
 

@@ -70,6 +70,7 @@ Changing a password logs out the other devices of that user. ⋯ → *Odhlásit*
 Everyone in the password file can log in; each user has their own folder `data/<user>/` and sees only their scripts.
 The admin (`ADMIN` in `api.php`) adds users or resets their password via ⋯ → *Přidat / resetovat uživatele*: the app generates an easy password to send.
 Anyone changes their own password via ⋯ → *Změnit heslo* (PHP needs write access to the password file).
+A new user finds a welcome script (`Vítej`, from `public/vitej.md`) on first login: a tutorial to try the shortcuts in.
 To remove a user, delete their line from the password file.
 
 Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous version), deleted files are renamed to `*.md.deleted`.

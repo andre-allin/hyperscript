@@ -21,6 +21,7 @@ README.md = user-facing docs (syntax, deploy, API) – keep it in sync when beha
 | `src/lib/debug.js` | `?debug` tap inspector (temporary, for an old-iPad touch bug). |
 | `scripts/deploy.sh` | `npm run deploy`: needs clean tree; tests, builds, replaces only `hyperscript/` in hosting repo branch `production`, pushes. |
 | `examples/ukazka.md` | sample script. |
+| `public/vitej.md` | Czech welcome tutorial; `api.php` copies it as `Vítej.md` into a new user's folder on first login. |
 
 ## Syntax rules worth remembering
 - Line 0 = title; lines until the first PAGE / special (`Characters`, `Notes`…) / `# ` / hr = frontmatter (`Key: value`).
