@@ -58,6 +58,8 @@ export function speechEnter (text, pos) {
     else if (/^\[[^\]]*$/.test(extra)) src[i] = line.trimEnd() + ']'
     return toDialog(src, i)
   }
+  // Still empty dialog: stay, another break would leave the speech.
+  if (type === 'empty' && lines[i - 1]?.type === 'character') return { text, pos }
   if (type !== 'text' && type !== 'dialog') return null
 
   // Right after the name, before the first dialog line: a break here would cut the dialog off.

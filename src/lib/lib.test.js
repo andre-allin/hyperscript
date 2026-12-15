@@ -185,6 +185,7 @@ test('speech: Enter', async () => {
   enter('HERO:|\nHi', 'HERO:\n|Hi')
   enter('HE|RO:\n  Hi', 'HERO:\n  |Hi')
   enter('HERO:|', 'HERO:\n|')
+  enter('HERO:\n|', 'HERO:\n|') // empty dialog → stays in it
   enter('HERO:|\n\nPanel 2', 'HERO:\n|\n\nPanel 2')
   enter('HERO: (OS|', 'HERO: (OS)\n|')
   enter('HERO|', 'HERO:\n|') // forgotten colon

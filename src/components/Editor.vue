@@ -5,7 +5,7 @@ import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips } f
 import { history, defaultKeymap, historyKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
-import { parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker, splitSpeaker } from '../lib/syntax.js'
+import { RE, parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker, splitSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 import { speakerAt, speechEnter, speechBackspace, speechDelete } from '../lib/speech.js'
 
@@ -131,7 +131,8 @@ const joinDeco = Decoration.replace({})
 
 // Compact dialog: "HERO:" + its first dialog line are shown as one visual line —
 // the line break and the dialog's indentation are hidden (and atomic for the cursor).
-// The file text stays exactly the same.
+// The file text stays exactly the same. An empty dialog is joined too while the cursor is in it,
+// so after the name you type right next to it.
 function addSpeech (b, atoms, charLine, dlgLine) {
   b.add(charLine.from, charLine.from, lineClass('hs-speech'))
   const speaker = splitSpeaker(charLine.text)
@@ -145,7 +146,14 @@ function addSpeech (b, atoms, charLine, dlgLine) {
   atoms.add(charLine.to, to, joinDeco)
 }
 
+// Number of the empty line right below a "HERO:" the cursor is on, or 0.
+function openDialog (state) {
+  const line = state.doc.lineAt(state.selection.main.head)
+  return line.number > 1 && !line.text.trim() && RE.character.test(state.doc.line(line.number - 1).text) ? line.number : 0
+}
+
 function buildDecorations (state) {
+  const open = openDialog(state)
   const { lines } = parse(state.doc.toString())
   const b = new RangeSetBuilder()
   const atoms = new RangeSetBuilder()
@@ -157,7 +165,7 @@ function buildDecorations (state) {
       continue
     }
     const line = state.doc.line(i + 1)
-    if (info.type === 'character' && lines[i + 1]?.type === 'dialog') {
+    if (info.type === 'character' && (lines[i + 1]?.type === 'dialog' || open === i + 2)) {
       addSpeech(b, atoms, line, state.doc.line(i + 2))
       i++ // the first dialog line is merged into this one
       continue
@@ -172,16 +180,29 @@ function buildDecorations (state) {
       }
     }
   }
-  return { deco: b.finish(), atoms: atoms.finish() }
+  return { deco: b.finish(), atoms: atoms.finish(), open }
 }
 
 const highlight = StateField.define({
   create: buildDecorations,
-  update: (v, tr) => (tr.docChanged ? buildDecorations(tr.state) : v),
+  update: (v, tr) => (tr.docChanged || (tr.selection && openDialog(tr.state) !== v.open) ? buildDecorations(tr.state) : v),
   provide: (f) => [
     EditorView.decorations.from(f, (v) => v.deco),
     EditorView.atomicRanges.of((view) => view.state.field(f).atoms)
   ]
+})
+
+// The browser may put the first typed letter before the hidden line break ("HERO:A");
+// it belongs where the cursor is, in the dialog.
+const typeInDialog = EditorView.inputHandler.of((view, from, to, text) => {
+  const { state } = view
+  const sel = state.selection.main
+  if (!sel.empty || from !== to || from >= sel.head) return false
+  let hidden = false
+  state.field(highlight).atoms.between(from, from, (a, b) => { if (a === from && b === sel.head) hidden = true })
+  if (!hidden) return false
+  view.dispatch(state.replaceSelection(text), { userEvent: 'input.type', scrollIntoView: true })
+  return true
 })
 
 // --- rename: change "Harry" to "Sally" in "Characters:" and, when the cursor leaves
@@ -264,6 +285,7 @@ const extensions = () => [
   drawSelection(),
   search({ top: true }),
   highlight,
+  typeInDialog,
   renameWatch,
   keyboardAware,
   autocompletion({ override: [completions], icons: false, defaultKeymap: false, optionClass: (c) => (c.type === 'word' ? 'hs-ac-word' : '') }),
