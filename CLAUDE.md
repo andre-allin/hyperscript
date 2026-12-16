@@ -19,6 +19,7 @@ README.md = user-facing docs (syntax, deploy, API) – keep it in sync when beha
 | `src/App.vue` | Files, autosave (1.5 s, `rev` sha1 → 409 conflict prompt), localStorage drafts `hs:draft:<user>:<file>`, login form, ⋯ menu, outline jump/move. Outline re-parse is debounced 250 ms while typing. |
 | `src/style.css` | All styles, CSS vars (light/dark). Editor font = `--fs`/`--lh` (15px; 14px on coarse-pointer landscape ≥900px = iPad). Editor line classes `.hs-*`, outline `.o-*`. |
 | `src/lib/api.js` / `public/api.php` | JSON API, files in `data/<user>/*.md` (+ `.bak`, `.deleted`). Cookie login signed with `data/.secret`, users in `../.htpasswd-hyperscript`. POSTs need header `X-Hyperscript: 1`. `HS_USER`/`HS_DATA` env for local dev. Admin = `andre`. |
+| `src/lib/vault.js` / `keystore.js` / `src/components/Vault.vue` | End-to-end encryption: key derivation, wrapped data key, recovery code (tested) / unlocked key in IndexedDB / form for setup, recovery, password change. `api.js` encrypts and decrypts; `App.vue` `encryptAll` migrates old plaintext. Never overwrite `data/<user>/.keys.json` with another key: scripts would be lost. Off when `HS_USER` is set (dev), as iPad over http has no WebCrypto. |
 | `src/lib/debug.js` | `?debug` tap inspector (temporary, for an old-iPad touch bug). |
 | `scripts/deploy.sh` | `npm run deploy`: needs clean tree; tests, builds, replaces only `hyperscript/` in hosting repo branch `production`, pushes. |
 | `examples/ukazka.md` | sample script. |

@@ -4,7 +4,10 @@ import Editor from './components/Editor.vue'
 import Outline from './components/Outline.vue'
 import { parse } from './lib/syntax.js'
 import { movePage, renumber } from './lib/pages.js'
+import Vault from './components/Vault.vue'
 import * as api from './lib/api.js'
+import * as vault from './lib/vault.js'
+import { loadKey, storeKey, clearKeys } from './lib/keystore.js'
 
 const AUTOSAVE_MS = 1500
 const isMobile = () => matchMedia('(max-width: 800px)').matches
@@ -14,6 +17,9 @@ const files = ref([])
 const user = ref('')
 const admin = ref(false)
 const needLogin = ref(false)
+const vaultMode = ref('') // setup | recover | change = the Vault form is shown
+const encrypting = ref(false)
+const encrypted = ref(false)
 const login = ref({ user: '', password: '', error: '', busy: false })
 const name = ref('')
 const rev = ref(null)
@@ -46,6 +52,7 @@ async function refresh () {
   files.value = d.files
   user.value = d.user
   admin.value = d.admin
+  return d
 }
 
 async function open (n, { askDraft = true } = {}) {
@@ -159,23 +166,63 @@ async function remove () {
 
 // --- account ---
 async function changePassword () {
-  const old = prompt('Současné heslo:')
-  if (!old) return
-  const nw = prompt('Nové heslo (aspoň 8 znaků):')
-  if (!nw) return
-  if (prompt('Nové heslo ještě jednou:') !== nw) return alert('Hesla se neshodují.')
   await flush()
-  try { await api.changePassword(old, nw) } catch (e) { return alert(e.message) }
-  alert('Heslo změněno. Na ostatních zařízeních se přihlas znovu.')
+  vaultMode.value = 'change'
+}
+
+// The Vault form set up, recovered or re-wrapped the key
+async function vaultDone ({ id, raw }) {
+  const mode = vaultMode.value
+  await useKey(user.value, id, await vault.dataKey(raw))
+  encrypting.value = mode === 'setup' // no flash of the editor before encryptAll
+  vaultMode.value = ''
+  if (mode === 'change') return alert('Heslo změněno. Na ostatních zařízeních se přihlas znovu.')
+  try { await start(true) } finally { encrypting.value = false }
+}
+
+async function useKey (u, id, key) {
+  api.setSession(u, key)
+  // Private browsing may refuse storage: then the password is needed on every start
+  await storeKey(u, id, key).catch(() => {})
+}
+
+// Encrypt scripts saved before encryption was turned on. Every file is read back and compared;
+// unencrypted versions are removed from the server only after all of them match. Safe to interrupt.
+async function encryptAll () {
+  encrypting.value = true
+  try {
+    for (const f of files.value) {
+      const before = await api.getFile(f.name)
+      if (before.encrypted) continue
+      await api.saveFile(f.name, before.text, before.rev)
+      const after = await api.getFile(f.name)
+      if (!after.encrypted || after.text !== before.text) throw new Error(`Kontrola „${f.name}“ nesouhlasí.`)
+    }
+    await api.purge()
+  } catch (e) {
+    alert('Šifrování se nedokončilo, při dalším spuštění bude pokračovat.\n' + e.message)
+  } finally { encrypting.value = false }
+}
+
+function exportFile () {
+  const a = document.createElement('a')
+  const file = new File([text], name.value, { type: 'text/markdown' })
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    return navigator.share({ files: [file] }).catch(() => {})
+  }
+  a.href = URL.createObjectURL(file)
+  a.download = name.value
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 
 async function addUser () {
-  const n = prompt('Jméno nového uživatele (malá písmena bez diakritiky).\nU existujícího se heslo resetuje:')
+  const n = prompt('Jméno nového uživatele (malá písmena bez diakritiky).\nU existujícího se heslo resetuje (scénáře pak odemkne jen svým záchranným kódem nebo původním heslem):')
   if (!n) return
   let r
   try { r = await api.addUser(n) } catch (e) { return alert(e.message) }
   prompt(`${r.reset ? 'Heslo resetováno' : 'Uživatel vytvořen'}. Pošli mu:`,
-    `${location.origin}${location.pathname}\njméno: ${r.name}\nheslo: ${r.password}\n(heslo si změníš v menu ⋯ → Změnit heslo)`)
+    `${location.origin}${location.pathname}\njméno: ${r.name}\nheslo: ${r.password}\n(po přihlášení si zvolíš vlastní)`)
 }
 
 async function doLogin () {
@@ -183,25 +230,41 @@ async function doLogin () {
   l.busy = true
   l.error = ''
   try {
-    await api.login(l.user, l.password)
+    const u = l.user.trim().toLowerCase()
+    if (await api.usesKey(u)) {
+      const { auth, kek } = await vault.derive(u, l.password)
+      await api.login(u, auth)
+      const keys = await api.getKeys()
+      await useKey(u, keys.id, await vault.dataKey(await vault.unlock(u, keys, kek)))
+    } else await api.login(u, l.password)
+    // Someone else's script must not stay open (unsaved text is kept in their drafts)
+    if (u !== user.value) closeFile()
   } catch (e) {
     l.error = e.message
     return
   } finally { l.busy = false }
   l.password = ''
   needLogin.value = false
-  await start()
+  await start(true)
 }
 
 async function logout () {
   await flush()
   await api.logout()
-  name.value = ''
+  await clearKeys().catch(() => {})
+  api.setSession(null)
   files.value = []
+  closeFile()
+  vaultMode.value = ''
+  needLogin.value = true
+}
+
+function closeFile () {
+  clearTimeout(saveTimer)
+  name.value = ''
   status.value = ''
   setText('')
   editor.value.setDoc('')
-  needLogin.value = true
 }
 
 // --- outline ---
@@ -224,9 +287,17 @@ function move (from, to) {
 const onHide = () => { if (document.visibilityState === 'hidden') flush() }
 const onOnline = () => { if (status.value === 'error') save() }
 
-async function start () {
+async function start (justUnlocked = false) {
   try {
-    await refresh()
+    const d = await refresh()
+    encrypted.value = d.enc !== 'off'
+    if (d.enc === 'setup' || d.enc === 'recover') { vaultMode.value = d.enc; return }
+    if (d.enc === 'on') {
+      const saved = await loadKey(d.user).catch(() => undefined)
+      if (saved?.id === d.keyId) api.setSession(d.user, saved.key)
+      else if (!justUnlocked) { login.value.user = d.user; needLogin.value = true; return }
+      if (d.plain) await encryptAll()
+    }
   } catch (e) {
     if (e.status === 401) { needLogin.value = true; return }
     status.value = 'error'
@@ -269,8 +340,9 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
         <button :disabled="!name" @click="rename">Přejmenovat</button>
         <button :disabled="!name" @click="remove">Smazat</button>
         <button :disabled="!name" @click="save()">Uložit hned</button>
+        <button :disabled="!name" @click="exportFile">Stáhnout jako .md</button>
         <hr>
-        <button @click="changePassword">Změnit heslo</button>
+        <button v-if="encrypted" @click="changePassword">Změnit heslo</button>
         <button v-if="admin" @click="addUser">Přidat / resetovat uživatele</button>
         <button @click="logout">Odhlásit</button>
         <span v-if="user" class="menu-user">Přihlášen: {{ user }}</span>
@@ -307,4 +379,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
     <button :disabled="login.busy">{{ login.busy ? 'Přihlašuji…' : 'Přihlásit' }}</button>
     <p v-if="login.error" class="login-error">{{ login.error }}</p>
   </form>
+
+  <Vault v-if="vaultMode && !needLogin" :key="vaultMode" :mode="vaultMode" :user="user" @done="vaultDone" @cancel="vaultMode = ''" @logout="logout" />
+  <div v-if="encrypting" class="login"><h1>Šifruji scénáře…</h1><p>Nech appku chvilku otevřenou.</p></div>
 </template>

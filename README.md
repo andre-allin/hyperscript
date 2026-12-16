@@ -1,6 +1,6 @@
 # Hyperscript
 
-Small web editor for comic scripts. Runs in the browser on iPhone and desktop, saves plain `.md` files on your own PHP hosting.
+Small web editor for comic scripts. Runs in the browser on iPhone and desktop, saves scripts end-to-end encrypted on your own PHP hosting.
 
 Syntax is borrowed from [Superscript](https://github.com/machindo/superscript) (MIT, by Justin Paul Silva). The old Electron fork lives on the `electron-legacy` branch.
 
@@ -73,12 +73,27 @@ Deploy by git: `npm run deploy` (see `scripts/deploy.sh`).
 Login is the app's own form: it sets a signed cookie for a year (`data/.secret` is the key, created automatically).
 Changing a password logs out the other devices of that user. ⋯ → *Odhlásit* logs out.
 Everyone in the password file can log in; each user has their own folder `data/<user>/` and sees only their scripts.
-The admin (`ADMIN` in `api.php`) adds users or resets their password via ⋯ → *Přidat / resetovat uživatele*: the app generates an easy password to send.
+The admin (`ADMIN` in `api.php`) adds users or resets their password via ⋯ → *Přidat / resetovat uživatele*: the app generates a temporary password to send.
 Anyone changes their own password via ⋯ → *Změnit heslo* (PHP needs write access to the password file).
 A new user finds a welcome script (`Vítej`, from `public/vitej.md`) on first login: a tutorial to try the shortcuts in.
-To remove a user, delete their line from the password file.
+To remove a user, delete their line from the password file. Their folder stays; if the name is added again, it is set aside as `<user>.removed-<date>`.
+Login allows 20 attempts per user name in 15 minutes.
 
 Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous version), deleted files are renamed to `*.md.deleted`.
+
+## Encryption
+
+Only the author can read their scripts. They are encrypted in the browser (AES-256-GCM, `src/lib/vault.js`); the server stores
+ciphertext (`HSENC1:…`) and never gets the key or the chosen password, only a value derived from it.
+
+- **First login:** the user picks a new password (12+ characters), saves a recovery code and downloads a readable backup.
+  Existing scripts are then encrypted, read back and compared; only when all match are unencrypted `.bak` / `.deleted` files removed.
+- **Forgotten password:** the admin resets it, the user then needs their recovery code (or the previous password).
+  **Without either, the scripts can't be recovered by anyone.** If the admin forgets their own: set a new hash by `htpasswd -B` and create an empty `data/<user>/.reset`.
+- `data/<user>/.keys.json` holds the wrapped key. Never delete it, and include it in server backups.
+- **Not hidden from the server:** user names, file names, sizes and times. Unsaved drafts are readable in the author's own browser.
+- Whoever controls the hosting could still serve a modified app; encryption in a web page can't prevent that.
+- ⋯ → *Stáhnout jako .md* saves a readable copy. Local development (`HS_USER`) is not encrypted.
 
 ## Editing aids
 
@@ -93,12 +108,16 @@ Server-side files: `data/<user>/*.md`, one backup per file (`*.md.bak`, previous
 |---|---|---|---|
 | `login` | POST | `{ user, password }` | sets the login cookie; 401 on wrong password |
 | `logout` | POST | | clears the cookie |
-| `list` | GET | | `{ files: [{ name, mtime, size }], user, admin }` |
+| `prelogin&user=x` | GET | | `{ kdf }`: whether `password` must be the derived key |
+| `list` | GET | | `{ files: [{ name, mtime, size }], user, admin, enc, keyId, plain }` |
+| `keys` | GET | | `{ keys }`, the wrapped data key |
+| `backup` | GET | | `{ files: [{ name, text }] }`, unencrypted files only |
+| `purge` | POST | | removes unencrypted leftovers; 409 if a script isn't encrypted yet |
 | `get&name=x.md` | GET | | `{ name, text, rev }` |
 | `save&name=x.md` | POST | `{ text, rev, force? }` | `{ rev }`, 409 if the file changed since `rev` |
 | `rename&name=x.md` | POST | `{ to }` | `{ name }` |
 | `delete&name=x.md` | POST | | `{ ok }` |
-| `password` | POST | `{ old, new }` | `{ ok }`, 403 if `old` is wrong |
+| `password` | POST | `{ old, new, keys }` | `{ ok }`, 403 if `old` is wrong |
 | `adduser` | POST | `{ name }` (admin) | `{ name, password, reset }` |
 
 POST requests need the header `X-Hyperscript: 1`.

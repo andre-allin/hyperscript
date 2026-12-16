@@ -231,3 +231,14 @@ button { background: none; border: 0; cursor: pointer; padding: 0; text-align: l
 .login button { padding: 12px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-align: center; font-size: 17px; }
 .login button:disabled { opacity: .6; }
 .login-error { color: var(--warn); margin: 0; }
+
+/* password + encryption forms */
+.vault { overflow: auto; justify-content: safe center; }
+.vault form { display: flex; flex-direction: column; gap: 12px; }
+.vault p { margin: 0; line-height: 1.45; }
+.vault label { display: flex; gap: 8px; align-items: center; }
+.vault .code {
+  font-family: var(--font); font-size: 17px; padding: 12px 14px; border-radius: 10px; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); user-select: all; -webkit-user-select: all;
+}
+.login button.plain { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
