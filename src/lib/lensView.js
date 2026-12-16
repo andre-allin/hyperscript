@@ -1,7 +1,7 @@
 // Draws the lens (lens.js) over a CodeMirror view. Only `transform`s are used: the text never
 // re-wraps and scrolling stays put. They live in a stylesheet of :nth-child rules, because
 // CodeMirror treats style attributes on its lines as edits.
-import { BAND, makeLens } from './lens.js'
+import { makeLens } from './lens.js'
 
 const PAD = 6 // CodeMirror's line padding; text shrinks towards its left edge
 
@@ -20,24 +20,22 @@ export function createLens (view, range) {
     try { return fn() } finally { if (!--flat) style.sheet.disabled = false }
   }
 
-  // At the start of the script the centre moves up, so there's no gap above the title.
-  function centre () {
+  function current () {
     const { top, bottom } = range(view)
-    const start = parseFloat(getComputedStyle(view.contentDOM).paddingTop)
-    return Math.min((top + bottom) / 2, top + start + BAND * view.defaultLineHeight + view.scrollDOM.scrollTop)
+    return { top, lens: makeLens(bottom - top, view.defaultLineHeight, view.scrollDOM.scrollTop) }
   }
 
   function draw () {
-    const css = getComputedStyle(view.contentDOM)
-    const lens = makeLens(parseFloat(css.fontSize), view.defaultLineHeight)
+    const { top: screen, lens } = current()
     const base = view.contentDOM.getBoundingClientRect()
-    const c = centre() - base.top
-    geo = { lens, c, left: parseFloat(css.paddingLeft) + PAD }
+    const o = screen - base.top // top of the screen, relative to the content
+    const drawn = (y) => o + lens.project(y - o)
+    geo = { lens, o, left: parseFloat(getComputedStyle(view.contentDOM).paddingLeft) + PAD }
     rows = [...view.contentDOM.children].map((el) => {
       const r = el.getBoundingClientRect()
       const top = r.top - base.top
-      const y = c + lens.project(top - c)
-      return { top, height: r.height, y, s: r.height ? (c + lens.project(top + r.height - c) - y) / r.height : 1 }
+      const y = drawn(top)
+      return { top, height: r.height, y, s: r.height ? (drawn(top + r.height) - y) / r.height : 1 }
     })
     const { cssRules } = style.sheet
     while (cssRules.length < rows.length) {
@@ -56,7 +54,7 @@ export function createLens (view, range) {
     const base = view.contentDOM.getBoundingClientRect()
     const p = y - base.top
     const r = rows.find(r => p >= r.y && p < r.y + r.height * r.s)
-    if (!r) return { x, y: base.top + geo.c + geo.lens.unproject(p - geo.c) }
+    if (!r) return { x, y: base.top + geo.o + geo.lens.unproject(p - geo.o) }
     const left = base.left + geo.left
     return { x: left + (x - left) / r.s, y: base.top + r.top + (p - r.y) / r.s }
   }
@@ -80,13 +78,12 @@ export function createLens (view, range) {
     },
     redraw: () => { if (on) view.requestMeasure() },
     layoutY: (y) => layoutPoint({ x: 0, y }).y,
-    // Keeps the line being written in the full-size band
+    // Keeps the line being written in the full-size middle
     margins () {
       if (!on) return null
       const r = view.scrollDOM.getBoundingClientRect()
-      const band = BAND * view.defaultLineHeight
-      const c = centre()
-      return { top: Math.max(0, c - band - r.top), bottom: Math.max(0, r.bottom - c - band) }
+      const { top, lens } = current()
+      return { top: Math.max(0, top + lens.top - r.top), bottom: Math.max(0, r.bottom - top - lens.bottom) }
     },
     destroy: () => style.remove()
   }

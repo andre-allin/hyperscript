@@ -365,7 +365,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
         <hr>
         <button v-if="encrypted" @click="changePassword">Změnit heslo</button>
         <button v-if="admin" @click="addUser">Přidat / resetovat uživatele</button>
-        <button @click="logout">Odhlásit</button>
+        <button v-if="encrypted" @click="logout">Odhlásit</button> <!-- local dev is always logged in -->
         <span v-if="user" class="menu-user">Přihlášen: {{ user }}</span>
       </div>
     </details>
