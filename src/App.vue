@@ -27,6 +27,12 @@ const status = ref('') // saved | dirty | saving | error
 const cursor = ref(0)
 const visible = ref(null) // { top, bottom } lines (fractional) on screen in the editor
 const outlineOpen = ref(!isMobile())
+const lens = ref(localStorage.getItem('hs:lens') === '1') // smaller text towards the edges of the screen
+// Safari moves the page up when the keyboard opens, the bar goes with it. shift = how far;
+// wanted = scrolled up by hand, show the bar anyway.
+const barShift = ref(0)
+const barWanted = ref(false)
+const menuOpen = ref(false)
 const doc = shallowRef(parse(''))
 
 let text = ''
@@ -267,6 +273,11 @@ function closeFile () {
   editor.value.setDoc('')
 }
 
+function toggleLens () {
+  lens.value = !lens.value
+  localStorage.setItem('hs:lens', lens.value ? '1' : '0')
+}
+
 // --- outline ---
 function jump (line) {
   editor.value.scrollToLine(line, !isMobile())
@@ -285,6 +296,7 @@ function move (from, to) {
 
 // --- lifecycle ---
 const onHide = () => { if (document.visibilityState === 'hidden') flush() }
+const onViewport = () => { barShift.value = Math.max(0, visualViewport.offsetTop) }
 const onOnline = () => { if (status.value === 'error') save() }
 
 async function start (justUnlocked = false) {
@@ -311,19 +323,23 @@ async function start (justUnlocked = false) {
 onMounted(() => {
   document.addEventListener('visibilitychange', onHide)
   addEventListener('online', onOnline)
+  window.visualViewport?.addEventListener('resize', onViewport)
+  window.visualViewport?.addEventListener('scroll', onViewport)
   start()
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onHide)
   removeEventListener('online', onOnline)
+  window.visualViewport?.removeEventListener('resize', onViewport)
+  window.visualViewport?.removeEventListener('scroll', onViewport)
 })
 
 const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám…', error: 'Offline – uloženo v zařízení' }
 </script>
 
 <template>
-  <header class="bar">
+  <header class="bar" :style="barShift && (barWanted || menuOpen) ? { transform: `translateY(${barShift}px)` } : null">
     <button class="icon" title="Osnova" @click="outlineOpen = !outlineOpen">☰</button>
 
     <select class="file" :value="name" @change="open($event.target.value)">
@@ -333,7 +349,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
 
     <button class="icon" title="Nový scénář" @click="create">＋</button>
 
-    <details class="menu">
+    <details class="menu" @toggle="menuOpen = $event.target.open">
       <summary class="icon" title="Další">⋯</summary>
       <div class="menu-items" @click="$event.target.closest('details').open = false">
         <button :disabled="!name" @click="renumberAll">Přečíslovat stránky a panely</button>
@@ -341,6 +357,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
         <button :disabled="!name" @click="remove">Smazat</button>
         <button :disabled="!name" @click="save()">Uložit hned</button>
         <button :disabled="!name" @click="exportFile">Stáhnout jako .md</button>
+        <button @click="toggleLens">{{ lens ? '✓ ' : '' }}Lupa: zmenšit okraje</button>
         <hr>
         <button v-if="encrypted" @click="changePassword">Změnit heslo</button>
         <button v-if="admin" @click="addUser">Přidat / resetovat uživatele</button>
@@ -365,6 +382,8 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
       @change="onChange"
       @cursor="cursor = $event"
       @visible="visible = $event"
+      @bar="barWanted = $event"
+      :lens="lens"
       @save="save()"
     />
     <div v-if="!name && !files.length && !needLogin" class="empty">

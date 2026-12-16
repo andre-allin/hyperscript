@@ -100,6 +100,8 @@ ciphertext (`HSENC1:…`) and never gets the key or the chosen password, only a 
 - **Scene descriptions:** the first paragraph right under a page or panel heading is shown in italics.
 - **Compact dialog:** a character line and its first dialog line are shown side by side (name column on the left). Display only; the file keeps them on separate lines.
 - **Rename:** change a name in `Characters:` (`Harry` → `Sally`) and leave the line; the app offers to rename the speaker headings (`HARRY:` → `SALLY:`). Descriptions and dialog are left alone. One Cmd+Z undoes it.
+- **Lens** (⋯ → *Lupa: zmenšit okraje*, off by default, remembered on the device): the middle of the screen ±4 lines keeps its size, text further away shrinks by 0.33 px per line (down to 60 %), so more of the script is visible. While typing, the line stays in the full-size part.
+- **Top bar:** when the iPad keyboard moves the page up, the bar goes off the screen; scroll up to get it back, scroll down or type to hide it.
 - **`?debug`** in the URL shows a tap inspector strip (which element is under the finger) for diagnosing touch problems.
 
 ## API (`api.php`)

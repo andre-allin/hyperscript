@@ -1,6 +1,6 @@
 <script setup>
-import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { EditorState, StateField, RangeSetBuilder, Prec } from '@codemirror/state'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { EditorState, Compartment, StateField, RangeSetBuilder, Prec } from '@codemirror/state'
 import { EditorView, Decoration, WidgetType, keymap, drawSelection, tooltips, runScopeHandlers } from '@codemirror/view'
 import { history, defaultKeymap, historyKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
@@ -8,10 +8,13 @@ import { autocompletion, completionKeymap, acceptCompletion, completionStatus } 
 import { RE, parse, writtenNumber, frontEntry, isCharactersKey, characterNames, vocabulary, renameSpeaker, splitSpeaker } from '../lib/syntax.js'
 import { enterShortcut } from '../lib/shortcuts.js'
 import { speakerAt, speechEnter, speechBackspace, speechDelete } from '../lib/speech.js'
+import { createLens } from '../lib/lensView.js'
 
-const emit = defineEmits(['change', 'cursor', 'save', 'visible'])
+const props = defineProps({ lens: Boolean })
+const emit = defineEmits(['change', 'cursor', 'save', 'visible', 'bar'])
 const el = ref(null)
 let view
+let lens = null
 
 // Page/panel number shown after the heading when it isn't written out (or is wrong).
 class NumWidget extends WidgetType {
@@ -288,20 +291,27 @@ function visibleBottom (view) {
   const vv = window.visualViewport
   return vv ? Math.min(bottom, vv.offsetTop + vv.height) : bottom
 }
+// Same for the top: to show the cursor above the keyboard, Safari moves the whole page up.
+const visibleTop = (view) => Math.max(view.scrollDOM.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0)
+
 // Suggestions open above the line when there's no room below; the cursor scrolls clear of the keyboard.
 const keyboardAware = [
   tooltips({
     tooltipSpace: (view) => ({
-      top: view.scrollDOM.getBoundingClientRect().top, bottom: visibleBottom(view),
+      top: visibleTop(view), bottom: visibleBottom(view),
       left: 0, right: document.documentElement.clientWidth
     })
   }),
-  EditorView.scrollMargins.of((view) => ({ bottom: Math.max(0, view.scrollDOM.getBoundingClientRect().bottom - visibleBottom(view)) }))
+  EditorView.scrollMargins.of((view) => {
+    const r = view.scrollDOM.getBoundingClientRect()
+    return lens?.margins() ?? { top: visibleTop(view) - r.top, bottom: Math.max(0, r.bottom - visibleBottom(view)) }
+  })
 ]
 
 // Which lines are on screen (fractional, 0-based), for the outline's scroll box.
 // Clipped to the visual viewport, so the iPad keyboard counts as covering the text.
 function lineAtY (view, y) {
+  y = lens.layoutY(y)
   const b = view.lineBlockAtHeight(y - view.documentTop)
   const n = view.state.doc.lineAt(b.from).number - 1
   return n + Math.min(1, Math.max(0, (y - view.documentTop - b.top) / (b.height || 1)))
@@ -312,16 +322,43 @@ function reportVisible () {
   visFrame = requestAnimationFrame(() => {
     visFrame = 0
     if (!view) return
-    const r = view.scrollDOM.getBoundingClientRect()
+    const top = visibleTop(view)
     const bottom = visibleBottom(view)
-    if (bottom <= r.top) return
-    emit('visible', { top: lineAtY(view, r.top), bottom: lineAtY(view, bottom) })
+    if (bottom <= top) return
+    emit('visible', { top: lineAtY(view, top), bottom: lineAtY(view, bottom) })
   })
 }
 
+// --- top bar: Safari moves it off the screen together with the page when the keyboard opens.
+// Scrolling up by hand (or reaching the start) asks for it back, scrolling down or typing hides it.
+let byHand = false
+let lastTop = 0
+let turn = 0 // where the current scroll direction started
+function onHand () { byHand = true }
+function onScroll () {
+  reportVisible()
+  const top = view.scrollDOM.scrollTop
+  if ((top - lastTop) * (lastTop - turn) < 0) turn = lastTop
+  lastTop = top
+  if (!byHand) { turn = top; return }
+  if (top <= 4) {
+    emit('bar', true)
+    if (window.visualViewport?.offsetTop) window.scrollTo(0, 0) // the first lines would stay above the screen
+  } else if (turn - top > 24) emit('bar', true)
+  else if (top - turn > 8) emit('bar', false)
+}
+function onViewport () {
+  reportVisible()
+  lens.redraw()
+}
+
+// The drawn cursor and selection don't follow the lens, the browser's own do.
+const selectionStyle = new Compartment()
+const selectionFor = (on) => (on ? [] : drawSelection())
+
 const extensions = () => [
   history(),
-  drawSelection(),
+  selectionStyle.of(selectionFor(props.lens)),
   search({ top: true }),
   highlight,
   iosEnter,
@@ -346,7 +383,11 @@ const extensions = () => [
     ...defaultKeymap, ...historyKeymap, ...searchKeymap
   ]),
   EditorView.updateListener.of((u) => {
-    if (u.docChanged) emit('change', u.state.doc.toString())
+    if (u.docChanged) {
+      emit('change', u.state.doc.toString())
+      byHand = false
+      emit('bar', false)
+    }
     if (u.docChanged || u.selectionSet) emit('cursor', u.state.doc.lineAt(u.state.selection.main.head).number - 1)
     if (u.docChanged || u.viewportChanged || u.geometryChanged) reportVisible()
   })
@@ -354,13 +395,23 @@ const extensions = () => [
 
 onMounted(() => {
   view = new EditorView({ parent: el.value, state: EditorState.create({ doc: '', extensions: extensions() }) })
-  view.scrollDOM.addEventListener('scroll', reportVisible, { passive: true })
-  window.visualViewport?.addEventListener('resize', reportVisible)
-  window.visualViewport?.addEventListener('scroll', reportVisible)
+  lens = createLens(view, (view) => ({ top: visibleTop(view), bottom: visibleBottom(view) }))
+  lens.set(props.lens)
+  view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+  view.scrollDOM.addEventListener('touchmove', onHand, { passive: true })
+  view.scrollDOM.addEventListener('wheel', onHand, { passive: true })
+  window.visualViewport?.addEventListener('resize', onViewport)
+  window.visualViewport?.addEventListener('scroll', onViewport)
+})
+watch(() => props.lens, (on) => {
+  view.dispatch({ effects: selectionStyle.reconfigure(selectionFor(on)) })
+  lens.set(on)
+  reportVisible()
 })
 onBeforeUnmount(() => {
-  window.visualViewport?.removeEventListener('resize', reportVisible)
-  window.visualViewport?.removeEventListener('scroll', reportVisible)
+  window.visualViewport?.removeEventListener('resize', onViewport)
+  window.visualViewport?.removeEventListener('scroll', onViewport)
+  lens?.destroy()
   view?.destroy()
 })
 
