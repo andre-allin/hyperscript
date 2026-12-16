@@ -47,9 +47,10 @@ function follow () {
   if (!box.value || !side) return
   const { top, height } = box.value
   const navTop = nav.value.offsetTop
-  if (navTop + top < side.scrollTop) side.scrollTo({ top: navTop + top - 12, behavior: 'smooth' })
-  else if (navTop + top + Math.min(height, side.clientHeight - 24) > side.scrollTop + side.clientHeight) {
-    side.scrollTo({ top: navTop + top + Math.min(height, side.clientHeight - 24) - side.clientHeight + 12, behavior: 'smooth' })
+  const bar = parseFloat(getComputedStyle(side).paddingTop) // room for the top bar lying over the outline
+  if (navTop + top - bar < side.scrollTop) side.scrollTo({ top: navTop + top - bar - 12, behavior: 'smooth' })
+  else if (navTop + top + Math.min(height, side.clientHeight - bar - 24) > side.scrollTop + side.clientHeight) {
+    side.scrollTo({ top: navTop + top + Math.min(height, side.clientHeight - bar - 24) - side.clientHeight + 12, behavior: 'smooth' })
   }
 }
 

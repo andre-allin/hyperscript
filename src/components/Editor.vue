@@ -10,7 +10,7 @@ import { enterShortcut } from '../lib/shortcuts.js'
 import { speakerAt, speechEnter, speechBackspace, speechDelete } from '../lib/speech.js'
 import { createLens } from '../lib/lensView.js'
 
-const props = defineProps({ lens: Boolean })
+const props = defineProps({ lens: Boolean, bar: Number }) // bar = px of text covered by the top bar, 0 = hidden
 const emit = defineEmits(['change', 'cursor', 'save', 'visible', 'bar'])
 const el = ref(null)
 let view
@@ -292,7 +292,8 @@ function visibleBottom (view) {
   return vv ? Math.min(bottom, vv.offsetTop + vv.height) : bottom
 }
 // Same for the top: to show the cursor above the keyboard, Safari moves the whole page up.
-const visibleTop = (view) => Math.max(view.scrollDOM.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0)
+const screenTop = (view) => Math.max(view.scrollDOM.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0)
+const visibleTop = (view) => Math.max(screenTop(view), (window.visualViewport?.offsetTop ?? 0) + props.bar)
 
 // Suggestions open above the line when there's no room below; the cursor scrolls clear of the keyboard.
 const keyboardAware = [
@@ -329,12 +330,23 @@ function reportVisible () {
   })
 }
 
-// --- top bar: Safari moves it off the screen together with the page when the keyboard opens.
-// Scrolling up by hand (or reaching the start) asks for it back, scrolling down or typing hides it.
+// --- top bar: lies over the text. Typing or scrolling down hides it, scrolling up by hand
+// (or reaching the start) brings it back.
 let byHand = false
 let lastTop = 0
 let turn = 0 // where the current scroll direction started
-function onHand () { byHand = true }
+let touchY = 0
+const onTouchStart = (e) => { touchY = e.touches[0].clientY }
+// A pull down at the start counts too: a short script doesn't scroll at all.
+const atStart = () => view.scrollDOM.scrollTop <= 4
+function onTouchMove (e) {
+  byHand = true
+  if (atStart() && e.touches[0].clientY - touchY > 24) emit('bar', true)
+}
+function onWheel (e) {
+  byHand = true
+  if (atStart() && e.deltaY < 0) emit('bar', true)
+}
 function onScroll () {
   reportVisible()
   const top = view.scrollDOM.scrollTop
@@ -395,14 +407,16 @@ const extensions = () => [
 
 onMounted(() => {
   view = new EditorView({ parent: el.value, state: EditorState.create({ doc: '', extensions: extensions() }) })
-  lens = createLens(view, (view) => ({ top: visibleTop(view), bottom: visibleBottom(view) }))
+  lens = createLens(view, (view) => ({ top: screenTop(view), bottom: visibleBottom(view) }))
   lens.set(props.lens)
   view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
-  view.scrollDOM.addEventListener('touchmove', onHand, { passive: true })
-  view.scrollDOM.addEventListener('wheel', onHand, { passive: true })
+  view.scrollDOM.addEventListener('touchstart', onTouchStart, { passive: true })
+  view.scrollDOM.addEventListener('touchmove', onTouchMove, { passive: true })
+  view.scrollDOM.addEventListener('wheel', onWheel, { passive: true })
   window.visualViewport?.addEventListener('resize', onViewport)
   window.visualViewport?.addEventListener('scroll', onViewport)
 })
+watch(() => props.bar, reportVisible)
 watch(() => props.lens, (on) => {
   view.dispatch({ effects: selectionStyle.reconfigure(selectionFor(on)) })
   lens.set(on)

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import Editor from './components/Editor.vue'
 import Outline from './components/Outline.vue'
 import { parse } from './lib/syntax.js'
@@ -28,11 +28,14 @@ const cursor = ref(0)
 const visible = ref(null) // { top, bottom } lines (fractional) on screen in the editor
 const outlineOpen = ref(!isMobile())
 const lens = ref(localStorage.getItem('hs:lens') === '1') // smaller text towards the edges of the screen
-// Safari moves the page up when the keyboard opens, the bar goes with it. shift = how far;
-// wanted = scrolled up by hand, show the bar anyway.
+// The top bar lies over the text: hidden while typing and scrolling down, back on scrolling up.
+// shift = how far Safari moved the page up for the keyboard (the bar would go with it).
+const bar = ref(null)
 const barShift = ref(0)
-const barWanted = ref(false)
+const barWanted = ref(true)
 const menuOpen = ref(false)
+const barShown = computed(() => barWanted.value || menuOpen.value || status.value === 'error' || !name.value ||
+  (outlineOpen.value && isMobile()))
 const doc = shallowRef(parse(''))
 
 let text = ''
@@ -74,6 +77,7 @@ async function open (n, { askDraft = true } = {}) {
   } else clearDraft(n)
 
   name.value = n
+  barWanted.value = true
   rev.value = f.rev
   localStorage.setItem(lastKey(), n)
   setText(t)
@@ -339,7 +343,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
 </script>
 
 <template>
-  <header class="bar" :style="barShift && (barWanted || menuOpen) ? { transform: `translateY(${barShift}px)` } : null">
+  <header ref="bar" class="bar" :style="{ transform: barShown ? `translateY(${barShift}px)` : 'translateY(-100%)' }" @focusin="barWanted = true">
     <button class="icon" title="Osnova" @click="outlineOpen = !outlineOpen">☰</button>
 
     <select class="file" :value="name" @change="open($event.target.value)">
@@ -371,7 +375,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
     </span>
   </header>
 
-  <div class="main" :class="{ 'outline-open': outlineOpen }">
+  <div class="main" :class="{ 'outline-open': outlineOpen, 'bar-shown': barShown }">
     <aside class="side">
       <Outline :doc="doc" :cursor-line="cursor" :visible="visible" @jump="jump" @move="move" />
     </aside>
@@ -384,6 +388,7 @@ const statusText = { saved: 'Uloženo', dirty: 'Neuloženo', saving: 'Ukládám�
       @visible="visible = $event"
       @bar="barWanted = $event"
       :lens="lens"
+      :bar="barShown ? bar?.offsetHeight ?? 0 : 0"
       @save="save()"
     />
     <div v-if="!name && !files.length && !needLogin" class="empty">

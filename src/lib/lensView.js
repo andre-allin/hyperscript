@@ -23,7 +23,8 @@ export function createLens (view, range) {
   // At the start of the script the centre moves up, so there's no gap above the title.
   function centre () {
     const { top, bottom } = range(view)
-    return Math.min((top + bottom) / 2, top + BAND * view.defaultLineHeight + view.scrollDOM.scrollTop)
+    const start = parseFloat(getComputedStyle(view.contentDOM).paddingTop)
+    return Math.min((top + bottom) / 2, top + start + BAND * view.defaultLineHeight + view.scrollDOM.scrollTop)
   }
 
   function draw () {
